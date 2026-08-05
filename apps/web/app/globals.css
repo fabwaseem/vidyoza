@@ -1,49 +1,207 @@
 @import "tailwindcss";
-@import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+/*
+  Vidyoza design tokens.
+  Palette family: Paper + Ink + Ember. One accent, locked page-wide.
+  Radius system: interactive controls are pills, containers 20px, inputs 14px.
+  Every gray is warm-tinted (hue 60-85); no cool grays anywhere.
+*/
 
 :root {
-  --background: oklch(0.13 0.012 270);
-  --surface: oklch(0.17 0.014 270);
-  --surface-2: oklch(0.21 0.016 270);
-  --foreground: oklch(0.96 0.005 260);
-  --muted-foreground: oklch(0.68 0.012 260);
-  --border: oklch(1 0 0 / 9%);
-  --input: oklch(1 0 0 / 12%);
-  --primary: oklch(0.72 0.19 300);
-  --primary-strong: oklch(0.62 0.24 300);
-  --accent: oklch(0.82 0.16 195);
-  --destructive: oklch(0.66 0.2 22);
-  --success: oklch(0.75 0.17 155);
-  --ring: oklch(0.72 0.19 300 / 55%);
-  --radius: 1rem;
+  /*
+    Real custom properties, not theme keys: `@theme inline` inlines its values
+    into generated utilities and never emits them as properties, so hand-written
+    CSS below has to read these instead.
+  */
+  --sans: var(--font-manrope), system-ui, sans-serif;
+  --display: var(--font-urbanist), var(--font-manrope), system-ui, sans-serif;
+  --mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --bg: oklch(0.958 0.003 85);
+  --surface: oklch(1 0 0);
+  --surface-sunk: oklch(0.935 0.004 85);
+  --fg: oklch(0.215 0.008 60);
+  --muted: oklch(0.505 0.01 60);
+  --line: oklch(0.215 0.008 60 / 11%);
+  --line-strong: oklch(0.215 0.008 60 / 22%);
+  --accent: oklch(0.645 0.188 42);
+  --accent-hover: oklch(0.585 0.185 42);
+  --accent-fg: oklch(0.995 0 0);
+  --accent-soft: oklch(0.645 0.188 42 / 10%);
+  --ink: oklch(0.19 0.008 60);
+  --ink-fg: oklch(0.96 0.003 85);
+  --danger: oklch(0.55 0.19 24);
+  --success: oklch(0.56 0.14 155);
+
+  /* Shadows carry the page hue instead of neutral black. */
+  --shadow-sm: 0 1px 2px oklch(0.25 0.03 50 / 0.06),
+    0 2px 8px oklch(0.25 0.03 50 / 0.05);
+  --shadow-md: 0 2px 6px oklch(0.25 0.03 50 / 0.06),
+    0 12px 28px -12px oklch(0.25 0.03 50 / 0.16);
+  --shadow-lg: 0 4px 12px oklch(0.25 0.03 50 / 0.07),
+    0 28px 60px -24px oklch(0.25 0.03 50 / 0.24);
+
+  /* Hero field: drifting light masses, a masked grid and a vignette. */
+  --field-base: oklch(0.945 0.004 85);
+  --field-ember: oklch(0.72 0.2 42 / 0.42);
+  --field-light: oklch(1 0 0 / 0.95);
+  --field-sand: oklch(0.88 0.08 72 / 0.55);
+  --field-lift: oklch(1 0 0 / 0.8);
+  --field-grid: oklch(0.22 0.01 60 / 0.055);
+  --field-vignette: oklch(0.55 0.05 55 / 0.14);
+  --field-grain: 0.05;
+  --glass-edge: oklch(1 0 0 / 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: oklch(0.178 0.006 60);
+    --surface: oklch(0.228 0.008 60);
+    --surface-sunk: oklch(0.153 0.006 60);
+    --fg: oklch(0.955 0.003 85);
+    --muted: oklch(0.7 0.008 70);
+    --line: oklch(0.955 0.003 85 / 12%);
+    --line-strong: oklch(0.955 0.003 85 / 24%);
+    --accent: oklch(0.705 0.175 45);
+    --accent-hover: oklch(0.765 0.15 48);
+    --accent-fg: oklch(0.17 0.02 45);
+    --accent-soft: oklch(0.705 0.175 45 / 15%);
+    --ink: oklch(0.135 0.006 60);
+    --ink-fg: oklch(0.95 0.003 85);
+    --danger: oklch(0.68 0.17 24);
+    --success: oklch(0.7 0.13 155);
+
+    --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.3), 0 2px 8px oklch(0 0 0 / 0.24);
+    --shadow-md: 0 2px 6px oklch(0 0 0 / 0.32),
+      0 12px 28px -12px oklch(0 0 0 / 0.5);
+    --shadow-lg: 0 4px 12px oklch(0 0 0 / 0.34),
+      0 28px 60px -24px oklch(0 0 0 / 0.6);
+
+    /* Deeper, cleaner base than the page so the light masses actually read. */
+    --field-base: oklch(0.145 0.01 50);
+    --field-ember: oklch(0.64 0.21 42 / 0.5);
+    --field-light: oklch(0.7 0.15 62 / 0.24);
+    --field-sand: oklch(0.42 0.11 35 / 0.5);
+    --field-lift: oklch(0.5 0.07 50 / 0.3);
+    --field-grid: oklch(0.95 0.01 85 / 0.045);
+    --field-vignette: oklch(0.06 0.01 50 / 0.75);
+    --field-grain: 0.07;
+    --glass-edge: oklch(1 0 0 / 0.08);
+  }
+}
+
+/*
+  Per-platform theming.
+
+  Each downloader page carries data-platform on its wrapper. A platform only
+  declares a brand triplet (lightness / chroma / hue) plus a dark-mode
+  lightness; every accent and hero-field colour is derived from it, so the whole
+  page — buttons, focus rings, headline accent, the light masses behind it —
+  shifts to that platform's colour without any component knowing about it.
+*/
+[data-platform] {
+  /* Glow lightness is clamped so near-white brands (X) don't blow out the field. */
+  --brand-glow-l: clamp(0.4, calc(var(--brand-l) + 0.08), 0.72);
+
+  --accent: oklch(var(--brand-l) var(--brand-c) var(--brand-h));
+  --accent-hover: oklch(calc(var(--brand-l) - 0.06) var(--brand-c) var(--brand-h));
+  --accent-soft: oklch(var(--brand-l) var(--brand-c) var(--brand-h) / 11%);
+  --field-ember: oklch(var(--brand-glow-l) var(--brand-c) var(--brand-h) / 0.42);
+  --field-sand: oklch(
+    clamp(0.28, calc(var(--brand-l) - 0.16), 0.62) calc(var(--brand-c) * 0.6) var(--brand-h) / 0.5
+  );
+}
+
+[data-platform="youtube"] {
+  --brand-l: 0.56;
+  --brand-l-dark: 0.65;
+  --brand-c: 0.21;
+  --brand-h: 27;
+}
+
+[data-platform="instagram"] {
+  --brand-l: 0.58;
+  --brand-l-dark: 0.67;
+  --brand-c: 0.19;
+  --brand-h: 5;
+}
+
+[data-platform="tiktok"] {
+  --brand-l: 0.58;
+  --brand-l-dark: 0.76;
+  --brand-c: 0.13;
+  --brand-h: 195;
+}
+
+/* X is monochrome by design: near-black on paper, near-white on ink. */
+[data-platform="twitter"] {
+  --brand-l: 0.26;
+  --brand-l-dark: 0.93;
+  --brand-c: 0.015;
+  --brand-h: 250;
+}
+
+[data-platform="facebook"] {
+  --brand-l: 0.53;
+  --brand-l-dark: 0.64;
+  --brand-c: 0.19;
+  --brand-h: 258;
+}
+
+@media (prefers-color-scheme: dark) {
+  /* Same specificity as the blocks above, so source order decides — keep last. */
+  [data-platform] {
+    --brand-l: var(--brand-l-dark);
+
+    /*
+      Only retinted in dark. On paper these two are plain white highlights and
+      tinting them would dirty the hero; the brand reads through ember/sand.
+    */
+    --field-light: oklch(
+      clamp(0.4, calc(var(--brand-l) + 0.06), 0.74) calc(var(--brand-c) * 0.65) var(--brand-h) /
+        0.26
+    );
+    --field-lift: oklch(
+      clamp(0.26, calc(var(--brand-l) - 0.16), 0.55) calc(var(--brand-c) * 0.4) var(--brand-h) / 0.3
+    );
+  }
+}
+
+/* X inverts, so its foreground has to invert with it. */
+[data-platform="twitter"] {
+  --accent-fg: oklch(0.98 0 0);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-platform="twitter"] {
+    --accent-fg: oklch(0.16 0.008 250);
+  }
 }
 
 @theme inline {
-  --font-sans: var(--font-urbanist), "Urbanist", system-ui, sans-serif;
-  --font-heading: var(--font-syne), "Syne", var(--font-sans);
-  --color-background: var(--background);
+  --font-sans: var(--sans);
+  --font-display: var(--display);
+  --font-mono: var(--mono);
+  --color-bg: var(--bg);
   --color-surface: var(--surface);
-  --color-surface-2: var(--surface-2);
-  --color-foreground: var(--foreground);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-primary: var(--primary);
-  --color-primary-strong: var(--primary-strong);
+  --color-surface-sunk: var(--surface-sunk);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-accent: var(--accent);
-  --color-destructive: var(--destructive);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-ink: var(--ink);
+  --color-ink-fg: var(--ink-fg);
+  --color-danger: var(--danger);
   --color-success: var(--success);
-  --color-ring: var(--ring);
-  --radius-sm: calc(var(--radius) * 0.55);
-  --radius-md: calc(var(--radius) * 0.75);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.35);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --animate-aurora: aurora 24s ease-in-out infinite alternate;
-  --animate-float: float 9s ease-in-out infinite;
-  --animate-shimmer: shimmer 2.4s linear infinite;
+  --shadow-soft: var(--shadow-sm);
+  --shadow-lift: var(--shadow-md);
+  --shadow-float: var(--shadow-lg);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-glide: cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 
 @layer base {
@@ -51,153 +209,186 @@
   *::before,
   *::after {
     box-sizing: border-box;
-    border-color: var(--color-border);
+    border-color: var(--color-line);
   }
 
   html {
-    scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    scroll-behavior: smooth;
   }
 
   body {
-    background-color: var(--color-background);
-    color: var(--color-foreground);
-    font-family: var(--font-sans);
+    background-color: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--sans);
     overflow-x: clip;
     min-height: 100dvh;
   }
 
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
   ::selection {
-    background: oklch(0.72 0.19 300 / 35%);
-    color: white;
+    background: var(--color-accent);
+    color: var(--color-accent-fg);
   }
 
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
 }
 
 @layer components {
   .shell {
     width: 100%;
-    max-width: 76rem;
+    max-width: 1440px;
     margin-inline: auto;
     padding-inline: clamp(1.25rem, 4vw, 3rem);
   }
 
-  .glass {
-    background: oklch(0.2 0.015 270 / 55%);
-    backdrop-filter: blur(18px) saturate(1.3);
-    -webkit-backdrop-filter: blur(18px) saturate(1.3);
-    border: 1px solid oklch(1 0 0 / 8%);
+  /*
+    Urbanist is geometric and runs optically light, so display type sits at 600
+    with tight tracking. Size does the shouting, not extra stroke weight.
+  */
+  .display {
+    font-family: var(--display);
+    font-weight: 600;
+    letter-spacing: -0.032em;
+    line-height: 1.05;
   }
 
-  .heading {
-    font-family: var(--font-heading);
+  .display-sm {
+    font-family: var(--display);
+    font-weight: 600;
     letter-spacing: -0.02em;
+    line-height: 1.14;
   }
 
-  .text-gradient {
-    background: linear-gradient(
-      100deg,
-      oklch(0.85 0.12 300),
-      oklch(0.78 0.19 300) 35%,
-      oklch(0.84 0.16 195) 75%,
-      oklch(0.9 0.1 195)
-    );
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-
-  .card-glow {
-    position: relative;
-  }
-  .card-glow::before {
+  /* Fine-grain film noise. Breaks the flatness of large color fields. */
+  .grain::after {
     content: "";
     position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    padding: 1px;
-    background: linear-gradient(
-      140deg,
-      oklch(0.72 0.19 300 / 45%),
-      transparent 35%,
-      transparent 65%,
-      oklch(0.82 0.16 195 / 35%)
-    );
-    -webkit-mask:
-      linear-gradient(#fff 0 0) content-box,
-      linear-gradient(#fff 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
+    inset: -50%;
     pointer-events: none;
+    opacity: var(--field-grain);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /*
+    Fine technical grid, faded out toward the edges by a radial mask so it
+    reads as structure under the light rather than wallpaper over it.
+  */
+  .field-grid {
+    background-image:
+      linear-gradient(to right, var(--field-grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--field-grid) 1px, transparent 1px);
+    background-size: 68px 68px;
+    mask-image: radial-gradient(ellipse 75% 60% at 50% 42%, #000 5%, transparent 72%);
+  }
+
+  /* Darkens the corners so the centre carries the eye. */
+  .field-vignette {
+    background: radial-gradient(
+      ellipse 90% 75% at 50% 45%,
+      transparent 40%,
+      var(--field-vignette) 100%
+    );
+  }
+
+  /* Frosted panel that reads as glass over the hero field. */
+  .glass {
+    background: color-mix(in oklab, var(--surface) 72%, transparent);
+    backdrop-filter: blur(20px) saturate(160%);
+    box-shadow:
+      inset 0 1px 0 var(--glass-edge),
+      var(--shadow-lg);
   }
 }
 
-@keyframes aurora {
-  0% {
-    transform: translate3d(-8%, -4%, 0) scale(1) rotate(0deg);
-  }
-  50% {
-    transform: translate3d(6%, 5%, 0) scale(1.15) rotate(12deg);
-  }
-  100% {
-    transform: translate3d(-4%, 8%, 0) scale(0.95) rotate(-8deg);
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-@keyframes float {
+/*
+  Hero field masses. Transform/opacity only, so they stay on the compositor.
+*/
+@keyframes field-drift-a {
   0%,
   100% {
-    transform: translateY(0);
+    transform: translate3d(-6%, -4%, 0) scale(1);
   }
   50% {
-    transform: translateY(-14px);
+    transform: translate3d(10%, 6%, 0) scale(1.18);
   }
 }
 
-@keyframes shimmer {
+@keyframes field-drift-b {
+  0%,
+  100% {
+    transform: translate3d(8%, 5%, 0) scale(1.1);
+  }
+  50% {
+    transform: translate3d(-9%, -7%, 0) scale(0.92);
+  }
+}
+
+@keyframes field-drift-c {
+  0%,
+  100% {
+    transform: translate3d(0, 8%, 0) scale(0.95);
+  }
+  33% {
+    transform: translate3d(-12%, -6%, 0) scale(1.15);
+  }
+  66% {
+    transform: translate3d(11%, 2%, 0) scale(1.05);
+  }
+}
+
+/* Very slow sheen rotation — reads as a moving light source, not as motion. */
+@keyframes field-sweep {
   from {
-    background-position: 200% 0;
+    transform: rotate(0deg);
   }
   to {
-    background-position: -200% 0;
+    transform: rotate(360deg);
   }
 }
 
-@keyframes marquee {
-  from {
-    transform: translateX(0);
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
   }
-  to {
-    transform: translateX(-50%);
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
   }
-}
-
-.marquee-track {
-  animation: marquee var(--marquee-duration, 32s) linear infinite;
-}
-.marquee-track:hover {
-  animation-play-state: paused;
-}
-
-/* Grain overlay for the cinematic look */
-.noise::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  pointer-events: none;
-  opacity: 0.035;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .marquee-track {
-    animation: none;
+  html {
+    scroll-behavior: auto;
   }
+
   *,
   *::before,
   *::after {

@@ -1,88 +1,137 @@
 "use client";
 
-import { motion } from "framer-motion";
-import {
-  Activity,
-  FileAudio,
-  Gauge,
-  Layers,
-  ShieldCheck,
-  Wand2,
-} from "lucide-react";
+import { Diamond, Timer } from "@phosphor-icons/react";
+import { motion, useReducedMotion } from "motion/react";
+import { useEffect, useState } from "react";
 import { AnimatedText } from "@/components/motion/AnimatedText";
-import { FadeIn } from "@/components/motion/FadeIn";
+import { SectionBadge } from "@/components/ui/SectionBadge";
 
-const FEATURES = [
-  {
-    icon: Gauge,
-    title: "Blazing engine",
-    body: "A rebuilt v2 pipeline with concurrent workers, smart format selection and instant remuxing.",
-  },
-  {
-    icon: Activity,
-    title: "Live progress",
-    body: "Real-time speed, ETA and percentage streamed over SSE — watch every byte arrive.",
-  },
-  {
-    icon: Layers,
-    title: "Every quality",
-    body: "From 4K Ultra HD down to data-saver 144p, plus MP4, MKV and WebM containers.",
-  },
-  {
-    icon: FileAudio,
-    title: "Audio extraction",
-    body: "Rip MP3, M4A, OPUS, WAV or FLAC with embedded cover art and metadata.",
-  },
-  {
-    icon: ShieldCheck,
-    title: "Private by design",
-    body: "No accounts, no tracking. Files auto-delete from the server after two hours.",
-  },
-  {
-    icon: Wand2,
-    title: "Clean output",
-    body: "No watermarks, sane filenames and correct containers — files that just work everywhere.",
-  },
-];
+function cell(delay: number) {
+  return {
+    initial: { opacity: 0, y: 24 },
+    whileInView: { opacity: 1, y: 0 },
+    viewport: { once: true, amount: 0.3 },
+    transition: { delay, duration: 0.55, ease: [0.16, 1, 0.3, 1] as const },
+  };
+}
+
+/** Looping demo of the real progress readout, for the live-progress cell. */
+function ProgressDemo() {
+  const reduce = useReducedMotion();
+  const [pct, setPct] = useState(reduce ? 78 : 0);
+
+  useEffect(() => {
+    if (reduce) return;
+    const id = setInterval(() => {
+      setPct((p) => (p >= 100 ? 0 : Math.min(100, p + Math.random() * 7)));
+    }, 320);
+    return () => clearInterval(id);
+  }, [reduce]);
+
+  const shown = Math.min(100, pct);
+  return (
+    <div className="mt-8 space-y-2.5">
+      <div className="tabular flex items-center justify-between font-mono text-[13px] text-bg/75">
+        <span>Downloading</span>
+        <span>{shown.toFixed(1)}%</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-bg/15">
+        <div
+          className="h-full rounded-full bg-accent transition-[width] duration-300 ease-out"
+          style={{ width: `${shown}%` }}
+        />
+      </div>
+      <div className="tabular flex items-center justify-between font-mono text-xs text-bg/50">
+        <span>{((shown / 100) * 42.7).toFixed(1)} MB / 42.7 MB</span>
+        <span>8.4 MB/s</span>
+      </div>
+    </div>
+  );
+}
 
 export function Features() {
   return (
-    <section id="features" className="relative py-28">
+    <section id="features" className="scroll-mt-24 pt-20 sm:pt-28 lg:pt-36">
       <div className="shell">
-        <div className="mx-auto max-w-2xl text-center">
-          <FadeIn>
-            <p className="text-xs font-semibold tracking-[0.3em] text-accent uppercase">
-              Why Vidyoza
-            </p>
-          </FadeIn>
-          <h2 className="heading mt-4 text-4xl font-bold uppercase tracking-tight sm:text-5xl">
-            <AnimatedText text="Built like a pro tool." />
+        <SectionBadge number={2} label="What you get" />
+
+        <div className="mt-6 flex flex-col gap-6 sm:mt-8 lg:flex-row lg:items-end lg:justify-between lg:gap-16">
+          <h2 className="display max-w-[14ch] text-[clamp(1.75rem,6vw,3.4rem)] text-fg sm:text-[clamp(2.25rem,4.4vw,3.4rem)]">
+            <AnimatedText text="Built for files" />{" "}
+            <AnimatedText text="worth keeping." delay={0.08} />
           </h2>
-          <FadeIn delay={0.2}>
-            <p className="mt-4 text-muted-foreground">
-              Everything the v1 downloader did — rebuilt, hardened and dressed for 2026.
-            </p>
-          </FadeIn>
+          <p className="max-w-sm text-[15px] leading-relaxed text-muted lg:pb-2">
+            A rebuilt engine underneath, and the small details that decide whether a file is
+            worth keeping once it lands.
+          </p>
         </div>
 
-        <div className="mt-16 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {FEATURES.map((feature, i) => (
-            <motion.div
-              key={feature.title}
-              initial={{ opacity: 0, y: 32 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: "60px" }}
-              transition={{ delay: (i % 3) * 0.12, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-              whileHover={{ y: -6 }}
-              className="card-glow glass group rounded-3xl p-6 transition-shadow duration-300 hover:shadow-[0_24px_64px_-24px_oklch(0.62_0.24_300/35%)]"
-            >
-              <span className="grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-primary-strong/25 to-accent/20 text-accent transition-transform duration-300 group-hover:scale-110 group-hover:rotate-[-6deg]">
-                <feature.icon className="size-5.5" />
-              </span>
-              <h3 className="heading mt-5 text-lg font-bold">{feature.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{feature.body}</p>
-            </motion.div>
-          ))}
+        <div className="mt-12 grid grid-cols-1 gap-3 lg:mt-16 lg:grid-cols-12">
+          {/* Live progress: the one dark cell, carrying the ember bar. */}
+          <motion.article
+            {...cell(0)}
+            className="rounded-3xl bg-fg p-7 text-bg lg:col-span-7"
+          >
+            <h3 className="display-sm text-2xl">Live progress</h3>
+            <p className="mt-2 max-w-sm text-[15px] leading-relaxed text-bg/65">
+              Speed, size and time remaining stream in while the engine works. No spinner,
+              no guessing how long is left.
+            </p>
+            <ProgressDemo />
+          </motion.article>
+
+          {/* Quality range, told in numerals. */}
+          <motion.article
+            {...cell(0.08)}
+            className="flex flex-col justify-between rounded-3xl bg-surface p-7 shadow-[var(--shadow-sm)] lg:col-span-5"
+          >
+            <p className="display text-[clamp(4rem,14vw,7rem)] text-fg">4K</p>
+            <div className="mt-8">
+              <h3 className="display-sm text-2xl text-fg">Every quality</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-muted">
+                From Ultra HD down to data-saver 144p, in MP4, MKV or WebM.
+              </p>
+            </div>
+          </motion.article>
+
+          <motion.article
+            {...cell(0.05)}
+            className="rounded-3xl bg-surface p-7 shadow-[var(--shadow-sm)] lg:col-span-4"
+          >
+            <h3 className="display-sm text-2xl text-fg">Audio only</h3>
+            <p className="mt-2 text-[15px] leading-relaxed text-muted">
+              Pull just the sound, with the cover art baked into the tags.
+            </p>
+            <ul className="mt-6 flex flex-wrap gap-2">
+              {["MP3", "M4A", "OPUS", "WAV", "FLAC"].map((f) => (
+                <li
+                  key={f}
+                  className="rounded-md border border-line-strong px-2.5 py-1 font-mono text-xs text-fg"
+                >
+                  {f}
+                </li>
+              ))}
+            </ul>
+          </motion.article>
+
+          <motion.article
+            {...cell(0.1)}
+            className="rounded-3xl bg-surface p-7 shadow-[var(--shadow-sm)] lg:col-span-4"
+          >
+            <Timer size={26} weight="light" className="text-accent" />
+            <h3 className="display-sm mt-5 text-2xl text-fg">Gone in two hours</h3>
+            <p className="mt-2 text-[15px] leading-relaxed text-muted">
+              No accounts, no tracking. Finished files delete themselves off the server.
+            </p>
+          </motion.article>
+
+          <motion.article {...cell(0.15)} className="rounded-3xl bg-accent-soft p-7 lg:col-span-4">
+            <Diamond size={26} weight="light" className="text-accent" />
+            <h3 className="display-sm mt-5 text-2xl text-fg">Clean output</h3>
+            <p className="mt-2 text-[15px] leading-relaxed text-muted">
+              No watermarks, readable filenames, containers that play everywhere.
+            </p>
+          </motion.article>
         </div>
       </div>
     </section>

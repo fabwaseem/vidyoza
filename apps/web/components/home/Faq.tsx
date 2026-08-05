@@ -1,98 +1,79 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
-import { Plus } from "lucide-react";
-import { useState } from "react";
+import { motion } from "motion/react";
 import { AnimatedText } from "@/components/motion/AnimatedText";
-import { FadeIn } from "@/components/motion/FadeIn";
-import { cn } from "@/lib/utils";
+import { RollAnchor } from "@/components/ui/RollButton";
+import { SectionBadge } from "@/components/ui/SectionBadge";
 
+/*
+  Deliberately not an accordion. Six short answers cost less vertical space than
+  the toggles would, and nobody has to click to find out whether we answered
+  their question.
+*/
 const FAQS = [
   {
     q: "Is Vidyoza free?",
-    a: "Yes — completely free, with no accounts, sign-ups or hidden limits for personal use.",
+    a: "Yes. No account, no sign-up, no hidden cap on personal use.",
   },
   {
     q: "Which platforms are supported?",
-    a: "YouTube (including Shorts), Instagram reels and posts, TikTok, X/Twitter and Facebook videos. More platforms are on the roadmap.",
+    a: "YouTube including Shorts, Instagram reels and posts, TikTok, X and Facebook videos. More are on the roadmap.",
   },
   {
-    q: "What qualities and formats can I download?",
-    a: "Video up to 4K in MP4, MKV or WebM, and audio as MP3, M4A, OPUS, WAV or FLAC with embedded cover art.",
+    q: "What qualities and formats can I get?",
+    a: "Video up to 4K as MP4, MKV or WebM. Audio as MP3, M4A, OPUS, WAV or FLAC, with cover art embedded.",
   },
   {
     q: "How long are my files kept?",
-    a: "Finished files are stored for two hours so you can save them, then they're deleted automatically. Nothing is kept afterwards.",
+    a: "Two hours. That is long enough to save them, and short enough that nothing lingers on the server.",
   },
   {
-    q: "Is it legal to download videos?",
-    a: "Downloading is fine for content you own, content in the public domain or content whose license allows it. Always respect creators' rights and each platform's terms of service.",
+    q: "Is downloading videos legal?",
+    a: "It is fine for content you own, public-domain work, or anything whose licence allows it. Respect creators' rights and each platform's terms.",
   },
   {
     q: "Why did my download fail?",
-    a: "The most common causes are private/age-restricted videos, geo-restrictions or live streams that haven't finished. The error message will tell you which one hit you.",
+    a: "Usually a private or age-restricted video, a geo-block, or a live stream that has not ended. The error names the exact cause.",
   },
 ];
 
 export function Faq() {
-  const [open, setOpen] = useState<number | null>(0);
-
   return (
-    <section id="faq" className="relative py-28">
-      <div className="shell max-w-3xl">
-        <div className="text-center">
-          <FadeIn>
-            <p className="text-xs font-semibold tracking-[0.3em] text-accent uppercase">FAQ</p>
-          </FadeIn>
-          <h2 className="heading mt-4 text-4xl font-bold uppercase tracking-tight sm:text-5xl">
-            <AnimatedText text="Good questions." />
-          </h2>
+    <section
+      id="faq"
+      className="scroll-mt-24 pt-20 pb-20 sm:pt-28 sm:pb-24 lg:pt-36 lg:pb-32"
+    >
+      <div className="shell grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-16">
+        <div className="lg:col-span-4">
+          <div className="lg:sticky lg:top-28">
+            <SectionBadge number={4} label="Good to know" />
+            <h2 className="display mt-6 max-w-[12ch] text-[clamp(1.75rem,6vw,3.4rem)] text-fg sm:mt-8 sm:text-[clamp(2.25rem,4.4vw,3.4rem)]">
+              <AnimatedText text="Questions," />{" "}
+              <AnimatedText text="answered." delay={0.08} />
+            </h2>
+            <RollAnchor href="#paste" variant="paper" size="sm" className="mt-8">
+              Back to the box
+            </RollAnchor>
+          </div>
         </div>
 
-        <div className="mt-14 space-y-3">
-          {FAQS.map((faq, i) => {
-            const isOpen = open === i;
-            return (
-              <FadeIn key={faq.q} delay={i * 0.06} y={20}>
-                <div
-                  className={cn(
-                    "glass overflow-hidden rounded-2xl transition-colors duration-300",
-                    isOpen && "bg-[oklch(0.24_0.018_270/60%)]",
-                  )}
-                >
-                  <button
-                    onClick={() => setOpen(isOpen ? null : i)}
-                    className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left"
-                    aria-expanded={isOpen}
-                  >
-                    <span className="font-semibold">{faq.q}</span>
-                    <motion.span
-                      animate={{ rotate: isOpen ? 45 : 0 }}
-                      transition={{ duration: 0.25 }}
-                      className="grid size-8 shrink-0 place-items-center rounded-full bg-[oklch(1_0_0/7%)] text-accent"
-                    >
-                      <Plus className="size-4" />
-                    </motion.span>
-                  </button>
-                  <AnimatePresence initial={false}>
-                    {isOpen && (
-                      <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: "auto", opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                      >
-                        <p className="px-6 pb-5 text-sm leading-relaxed text-muted-foreground">
-                          {faq.a}
-                        </p>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              </FadeIn>
-            );
-          })}
-        </div>
+        <dl className="grid grid-cols-1 gap-x-10 border-t border-line sm:grid-cols-2 lg:col-span-8">
+          {FAQS.map((faq, i) => (
+            <motion.div
+              key={faq.q}
+              initial={{ opacity: 0, y: 18 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.4 }}
+              transition={{ delay: (i % 2) * 0.06, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+              className="border-b border-line py-6"
+            >
+              <dt className="text-[15px] font-medium text-fg">{faq.q}</dt>
+              <dd className="mt-2 max-w-sm text-[14px] leading-relaxed text-muted">
+                {faq.a}
+              </dd>
+            </motion.div>
+          ))}
+        </dl>
       </div>
     </section>
   );

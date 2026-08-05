@@ -1,3 +1,17 @@
 packages:
   - "apps/*"
   - "packages/*"
+
+# Prisma's own postinstall fetches the schema engine that `prisma migrate`
+# needs. @scarf/scarf is analytics only and no-ops when it cannot run.
+allowBuilds:
+  '@prisma/engines': true
+  '@scarf/scarf': false
+  prisma: true
+
+# Held one patch back purely to clear pnpm's minimumReleaseAge supply-chain
+# check — both were published within hours of this upgrade. Safe to drop once
+# they age past the cutoff.
+overrides:
+  "@types/pg": 8.20.3
+  electron-to-chromium: 1.5.400

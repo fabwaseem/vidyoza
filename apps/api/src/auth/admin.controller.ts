@@ -10,13 +10,16 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiOperation, ApiSecurity, ApiTags } from "@nestjs/swagger";
+import { Public } from "../common/decorators/public.decorator";
 import { PrismaService } from "../prisma/prisma.service";
 import { AdminGuard } from "./admin.guard";
 import { ApiKeyService } from "./api-key.service";
 import { BlockKeyDto, CreateKeyDto } from "./dto/create-key.dto";
 
+// @Public defers the global access guard; AdminGuard enforces the admin token.
 @ApiTags("Admin")
 @ApiSecurity("admin-token")
+@Public()
 @UseGuards(AdminGuard)
 @Controller({ path: "admin", version: "2" })
 export class AdminController {

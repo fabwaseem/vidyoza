@@ -1,21 +1,31 @@
-import Link from "next/link";
-import { Button } from "@/components/ui/Button";
+import { ShaderField } from "@/components/motion/ShaderField";
+import { RollLink } from "@/components/ui/RollButton";
 
 export default function NotFound() {
   return (
-    <section className="relative flex min-h-dvh flex-col items-center justify-center pt-24 text-center">
-      <div className="shell">
-        <p className="heading text-gradient text-8xl font-extrabold sm:text-9xl">404</p>
-        <h1 className="heading mt-4 text-2xl font-bold uppercase tracking-tight">
-          This page drifted away
-        </h1>
-        <p className="mx-auto mt-3 max-w-sm text-sm text-muted-foreground">
-          The link you followed doesn&apos;t exist. Head back and grab a video instead.
-        </p>
-        <div className="mt-8 flex justify-center">
-          <Link href="/">
-            <Button size="lg">Back to home</Button>
-          </Link>
+    <section className="relative isolate flex min-h-dvh items-center overflow-hidden">
+      <ShaderField />
+
+      <div className="relative z-10 w-full pt-32 pb-20">
+        <div className="shell flex flex-col items-center text-center">
+          <p className="tabular font-mono text-[13px] text-accent">404</p>
+
+          <h1 className="display mt-5 max-w-[14ch] text-[clamp(2.25rem,8vw,4.4rem)] text-fg">
+            This page doesn&apos;t exist.
+          </h1>
+
+          <p className="mt-5 max-w-sm text-[15px] leading-relaxed text-muted sm:text-[17px]">
+            The link you followed leads nowhere. Head back and grab a video instead.
+          </p>
+
+          <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+            <RollLink href="/#paste" variant="ember">
+              Back to the box
+            </RollLink>
+            <RollLink href="/downloads" variant="paper">
+              Your downloads
+            </RollLink>
+          </div>
         </div>
       </div>
     </section>

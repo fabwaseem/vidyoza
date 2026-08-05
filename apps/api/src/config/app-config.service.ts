@@ -28,12 +28,16 @@ export class AppConfigService {
       .filter(Boolean);
   }
 
-  get requireApiKey(): boolean {
-    return this.config.get("REQUIRE_API_KEY", { infer: true });
+  get frontendSecret(): string {
+    return this.config.get("FRONTEND_SECRET", { infer: true });
   }
 
   get adminToken(): string {
     return this.config.get("ADMIN_TOKEN", { infer: true });
+  }
+
+  get swaggerEnabled(): boolean {
+    return !this.isProduction || this.config.get("SWAGGER_ENABLED", { infer: true });
   }
 
   get throttleTtlSeconds(): number {
@@ -56,6 +60,10 @@ export class AppConfigService {
     return this.config.get("FILE_TTL_MINUTES", { infer: true });
   }
 
+  get mediaCacheTtlMs(): number {
+    return this.config.get("MEDIA_CACHE_TTL_SECONDS", { infer: true }) * 1000;
+  }
+
   get downloadsDir(): string {
     return this.config.get("DOWNLOADS_DIR", { infer: true }) || join(process.cwd(), "downloads");
   }
@@ -66,5 +74,40 @@ export class AppConfigService {
 
   get cookiesFile(): string {
     return this.config.get("COOKIES_FILE", { infer: true });
+  }
+
+  get cookiesB64(): string {
+    return this.config.get("COOKIES_B64", { infer: true });
+  }
+
+  get ytdlpPath(): string {
+    return this.config.get("YTDLP_PATH", { infer: true });
+  }
+
+  get ffmpegPathOverride(): string {
+    return this.config.get("FFMPEG_PATH", { infer: true });
+  }
+
+  get ytdlpProxy(): string {
+    return this.config.get("YTDLP_PROXY", { infer: true });
+  }
+
+  get ytdlpExtraArgs(): string[] {
+    return this.config
+      .get("YTDLP_EXTRA_ARGS", { infer: true })
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
+  get ytdlpForceIpv4(): boolean {
+    return this.config.get("YTDLP_FORCE_IPV4", { infer: true });
+  }
+
+  get ytdlpAutoUpdate(): boolean {
+    return this.config.get("YTDLP_AUTO_UPDATE", { infer: true });
+  }
+
+  get ytdlpConcurrentFragments(): number {
+    return this.config.get("YTDLP_CONCURRENT_FRAGMENTS", { infer: true });
   }
 }

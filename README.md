@@ -36,15 +36,16 @@ On first boot the API automatically downloads matching `yt-dlp` and `ffmpeg` bin
 | Features | Quality selection 4K→144p, container remux (MP4/MKV/WebM), audio extraction with thumbnail embedding, subtitle embedding, clip sections (`clipStart`/`clipEnd`), playlist listing |
 | Security | helmet, strict CORS allowlist, global + per-route throttling, optional API keys with per-key rate limits & duration caps (`REQUIRE_API_KEY`), constant-time admin token guard, path-traversal-safe file serving, validated env (zod), whitelisted DTO validation |
 | Errors | Global exception filter → consistent JSON envelope with machine-readable `code`, request-id tracing, friendly yt-dlp error mapping |
-| Data | Prisma + SQLite by default (`file:./data/vidyoza.db`) — swap `DATABASE_URL`/provider for Postgres in production |
+| Data | Prisma 7 + PostgreSQL via the `@prisma/adapter-pg` driver adapter; CLI config in `apps/api/prisma.config.ts`, client generated to `src/generated/prisma`. Set `DATABASE_URL` before booting — there is no fallback |
 | Housekeeping | Cron sweeps expired files (TTL `FILE_TTL_MINUTES`), marks jobs `EXPIRED`, removes orphans/partials |
 
 Configuration lives in [apps/api/.env.example](apps/api/.env.example).
 
 ## Web v2 highlights
 
-- Dark cinematic design: aurora atmosphere, grain, masked grid, glassmorphism, gradient type
-- Motion everywhere: lenis smooth scrolling, magnetic buttons, word-by-word headline reveals, marquee, scroll parallax, animated progress shimmer — all `prefers-reduced-motion` aware
+- Paper/Ink/Ember palette with a CSS-only animated shader field (drifting colour masses, fluted-glass refraction, film grain) behind a centred, input-first hero
+- Urbanist display type over Manrope body copy, with Geist Mono for figures
+- Motion everywhere: lenis smooth scrolling, magnetic buttons, word-by-word headline reveals, text-roll buttons, scroll reveals — all `prefers-reduced-motion` aware
 - Full downloader flow: paste → media card with quality/format pickers → live SSE progress with speed/ETA → save file, with cancel & retry
 - Per-platform pages (`/youtube`, `/instagram`, `/tiktok`, `/twitter`, `/facebook`) statically generated with SEO metadata, sitemap and robots
 - Private local download history (`/downloads`) with expiry awareness

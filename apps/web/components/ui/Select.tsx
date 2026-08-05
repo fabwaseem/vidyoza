@@ -1,7 +1,7 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
-import { Check, ChevronDown } from "lucide-react";
+import { CaretDown, Check } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
@@ -43,9 +43,7 @@ export function Select({ value, options, onChange, label, className, disabled }:
   return (
     <div ref={ref} className={cn("relative", className)}>
       {label && (
-        <p className="mb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-          {label}
-        </p>
+        <label className="mb-1.5 block text-[13px] font-medium text-muted">{label}</label>
       )}
       <button
         type="button"
@@ -54,14 +52,16 @@ export function Select({ value, options, onChange, label, className, disabled }:
         aria-haspopup="listbox"
         aria-expanded={open}
         className={cn(
-          "glass flex h-11 w-full items-center justify-between gap-2 rounded-xl px-4 text-sm font-medium transition-all duration-200",
-          "hover:bg-[oklch(0.26_0.02_270/70%)] focus-visible:ring-2 focus-visible:ring-ring outline-none",
+          "flex h-11 w-full items-center justify-between gap-2 rounded-2xl bg-surface px-4 text-[15px] font-medium text-fg",
+          "shadow-[var(--shadow-sm)] transition-shadow duration-300 hover:shadow-[var(--shadow-md)]",
           disabled && "pointer-events-none opacity-50",
         )}
       >
-        <span className="truncate">{selected?.label ?? "Select…"}</span>
-        <ChevronDown
-          className={cn("size-4 shrink-0 transition-transform duration-200", open && "rotate-180")}
+        <span className="truncate">{selected?.label ?? "Select"}</span>
+        <CaretDown
+          size={16}
+          weight="bold"
+          className={cn("shrink-0 text-muted transition-transform duration-200", open && "rotate-180")}
         />
       </button>
 
@@ -69,11 +69,11 @@ export function Select({ value, options, onChange, label, className, disabled }:
         {open && (
           <motion.ul
             role="listbox"
-            initial={{ opacity: 0, y: -6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.98 }}
-            transition={{ duration: 0.18, ease: "easeOut" }}
-            className="glass absolute z-30 mt-2 max-h-64 w-full overflow-auto rounded-xl p-1.5 shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16, ease: "easeOut" }}
+            className="absolute z-30 mt-2 max-h-64 w-full overflow-auto rounded-2xl border border-line bg-surface p-1.5 shadow-[var(--shadow-lg)]"
           >
             {options.map((option) => (
               <li key={option.value} role="option" aria-selected={option.value === value}>
@@ -86,12 +86,14 @@ export function Select({ value, options, onChange, label, className, disabled }:
                   className={cn(
                     "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors",
                     option.value === value
-                      ? "bg-[oklch(1_0_0/9%)] text-foreground"
-                      : "text-muted-foreground hover:bg-[oklch(1_0_0/6%)] hover:text-foreground",
+                      ? "bg-accent-soft font-medium text-fg"
+                      : "text-muted hover:bg-fg/[0.05] hover:text-fg",
                   )}
                 >
                   {option.label}
-                  {option.value === value && <Check className="size-4 text-accent" />}
+                  {option.value === value && (
+                    <Check size={15} weight="bold" className="text-accent" />
+                  )}
                 </button>
               </li>
             ))}

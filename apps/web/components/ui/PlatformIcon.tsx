@@ -17,17 +17,22 @@ const paths: Record<Platform, string> = {
 export function PlatformIcon({
   platform,
   className,
+  title,
 }: {
   platform: Platform;
   className?: string;
+  /** Names the icon for assistive tech. Omit when a text label sits beside it. */
+  title?: string;
 }) {
   return (
     <svg
       viewBox="0 0 24 24"
       fill="currentColor"
-      aria-hidden
+      role={title ? "img" : undefined}
+      aria-hidden={title ? undefined : true}
       className={cn("size-5", className)}
     >
+      {title && <title>{title}</title>}
       <path d={paths[platform]} />
     </svg>
   );

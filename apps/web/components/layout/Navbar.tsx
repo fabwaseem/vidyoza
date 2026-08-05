@@ -1,118 +1,258 @@
 "use client";
 
-import { AnimatePresence, motion, useScroll, useMotionValueEvent } from "framer-motion";
-import { Download, History, Menu, X } from "lucide-react";
+import { List, X } from "@phosphor-icons/react";
+import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
-import { PLATFORMS, PLATFORM_META } from "@vidyoza/shared";
-import { PlatformIcon } from "@/components/ui/PlatformIcon";
+import { useEffect, useState, type ReactNode } from "react";
+import { RollAnchor, RollLink } from "@/components/ui/RollButton";
 import { cn } from "@/lib/utils";
+
+/*
+  One landing page, so the nav points at bands rather than routes. `watch` is the
+  element the scroll spy tracks — for the hero that is the whole section, while
+  the link itself aims at the paste box sitting inside it.
+*/
+const SECTIONS = [
+  { id: "paste", watch: "downloader", label: "Downloader" },
+  { id: "platforms", watch: "platforms", label: "Platforms" },
+  { id: "features", watch: "features", label: "Features" },
+  { id: "how", watch: "how", label: "How it works" },
+  { id: "faq", watch: "faq", label: "FAQ" },
+];
 
 export function Navbar() {
   const pathname = usePathname();
+  const home = pathname === "/";
   const [open, setOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
+  const [lifted, setLifted] = useState(false);
+  const [active, setActive] = useState<string | null>(null);
   const { scrollY } = useScroll();
 
-  useMotionValueEvent(scrollY, "change", (y) => setScrolled(y > 24));
+  useMotionValueEvent(scrollY, "change", (y) => setLifted(y > 16));
 
-  const links = [
-    ...PLATFORMS.map((p) => ({
-      href: `/${PLATFORM_META[p].slug}`,
-      label: PLATFORM_META[p].name,
-      icon: <PlatformIcon platform={p} className="size-4" />,
-    })),
-    { href: "/downloads", label: "History", icon: <History className="size-4" /> },
-  ];
+  // The sheet takes over the viewport; the page underneath must not scroll.
+  useEffect(() => {
+    document.body.style.overflow = open ? "hidden" : "";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [open]);
+
+  useEffect(() => setOpen(false), [pathname]);
+
+  /*
+    Scroll spy: the band crossing the viewport's midline is the current one. The
+    symmetric -50% inset collapses the root to that single line, so exactly one
+    section can intersect at a time.
+  */
+  useEffect(() => {
+    if (!home) {
+      setActive(null);
+      return;
+    }
+    const targets = SECTIONS.map((s) => document.getElementById(s.watch)).filter(
+      (el): el is HTMLElement => el !== null,
+    );
+    if (targets.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) setActive(entry.target.id);
+        }
+      },
+      { rootMargin: "-50% 0px -50% 0px" },
+    );
+    targets.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [home]);
 
   return (
-    <motion.header
-      initial={{ y: -80, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-      className="fixed inset-x-0 top-0 z-50"
-    >
-      <div
-        className={cn(
-          "shell transition-all duration-500",
-          scrolled ? "py-2.5" : "py-5",
-        )}
-      >
+    <header className="fixed inset-x-0 top-0 z-40">
+      {/* .shell so the pill's edges line up with the content column below it. */}
+      <div className="shell pt-2 sm:pt-3">
         <nav
+          aria-label="Main"
           className={cn(
-            "flex items-center justify-between rounded-2xl px-4 py-2.5 transition-all duration-500",
-            scrolled ? "glass shadow-[0_12px_40px_-12px_rgba(0,0,0,0.6)]" : "bg-transparent",
+            "flex items-center justify-between rounded-full bg-surface/80 p-1.5 backdrop-blur-xl transition-shadow duration-500",
+            lifted ? "shadow-[var(--shadow-md)]" : "shadow-[var(--shadow-sm)]",
           )}
         >
-          <Link href="/" className="group flex items-center gap-2.5">
-            <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary-strong to-accent text-white shadow-[0_6px_24px_-6px_oklch(0.62_0.24_300/70%)] transition-transform duration-300 group-hover:rotate-[-8deg] group-hover:scale-105">
-              <Download className="size-4.5" strokeWidth={2.5} />
-            </span>
-            <span className="heading text-lg font-bold tracking-tight">
-              Vidyoza<span className="text-gradient">.</span>
-            </span>
-          </Link>
+          {/* Mark + section links */}
+          <div className="flex items-center gap-2 lg:gap-5">
+            <Link
+              href="/"
+              aria-label="Vidyoza home"
+              className="flex items-center gap-2.5 rounded-full"
+            >
+              <span className="grid size-9 place-items-center rounded-full bg-fg text-[11px] font-bold tracking-tight text-bg sm:size-10">
+                VZ
+              </span>
+              <span className="display-sm hidden pr-1 text-[15px] text-fg sm:block lg:hidden xl:block">
+                Vidyoza
+              </span>
+            </Link>
 
-          {/* Desktop */}
-          <div className="hidden items-center gap-1 md:flex">
-            {links.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-200",
-                  pathname === link.href
-                    ? "bg-[oklch(1_0_0/8%)] text-foreground"
-                    : "text-muted-foreground hover:bg-[oklch(1_0_0/5%)] hover:text-foreground",
-                )}
-              >
-                {link.icon}
-                {link.label}
-              </Link>
-            ))}
+            <ul className="hidden items-center gap-1 lg:flex">
+              {SECTIONS.map((section) => {
+                const current = home && active === section.watch;
+                return (
+                  <li key={section.id}>
+                    <SectionLink
+                      id={section.id}
+                      home={home}
+                      aria-current={current ? "true" : undefined}
+                      className={cn(
+                        "block rounded-full px-3 py-1.5 text-sm transition-colors duration-300",
+                        current
+                          ? "bg-accent-soft font-medium text-accent"
+                          : "text-fg hover:text-muted",
+                      )}
+                    >
+                      {section.label}
+                    </SectionLink>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
 
-          {/* Mobile toggle */}
+          {/* Primary action only — History lives in the mobile sheet and footer. */}
+          <div className="hidden items-center md:flex">
+            {home ? (
+              <RollAnchor href="#paste" variant="ink" size="sm">
+                Paste a link
+              </RollAnchor>
+            ) : (
+              <RollLink href="/#paste" variant="ink" size="sm">
+                Paste a link
+              </RollLink>
+            )}
+          </div>
+
+          {/* Mobile trigger */}
           <button
-            className="grid size-10 place-items-center rounded-xl text-foreground md:hidden"
-            onClick={() => setOpen((v) => !v)}
-            aria-label={open ? "Close menu" : "Open menu"}
+            onClick={() => setOpen(true)}
+            aria-label="Open menu"
+            aria-expanded={open}
+            className="flex items-center gap-2 rounded-full bg-fg px-4 py-2 text-[13px] font-medium text-bg md:hidden"
           >
-            {open ? <X className="size-5" /> : <Menu className="size-5" />}
+            Menu
+            <List size={15} weight="bold" />
           </button>
         </nav>
-
-        {/* Mobile menu */}
-        <AnimatePresence>
-          {open && (
-            <motion.div
-              initial={{ opacity: 0, y: -12, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -12, scale: 0.98 }}
-              transition={{ duration: 0.25, ease: "easeOut" }}
-              className="glass mt-2 flex flex-col gap-1 rounded-2xl p-2 md:hidden"
-            >
-              {links.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  onClick={() => setOpen(false)}
-                  className={cn(
-                    "flex items-center gap-2.5 rounded-xl px-4 py-3 text-sm font-medium transition-colors",
-                    pathname === link.href
-                      ? "bg-[oklch(1_0_0/8%)] text-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {link.icon}
-                  {link.label}
-                </Link>
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
       </div>
-    </motion.header>
+
+      {/* Mobile sheet */}
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            className="fixed inset-0 z-50 flex flex-col justify-end md:hidden"
+            initial="closed"
+            animate="open"
+            exit="closed"
+          >
+            <motion.button
+              aria-label="Close menu"
+              onClick={() => setOpen(false)}
+              variants={{ open: { opacity: 1 }, closed: { opacity: 0 } }}
+              transition={{ duration: 0.3 }}
+              className="absolute inset-0 bg-ink/60 backdrop-blur-sm"
+            />
+            <motion.div
+              variants={{ open: { y: 0 }, closed: { y: "100%" } }}
+              transition={{ duration: 0.5, ease: [0.32, 0.72, 0, 1] }}
+              className="relative mx-3 mb-3 rounded-3xl bg-surface p-5 shadow-[var(--shadow-lg)]"
+            >
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-[13px] text-muted">
+                  <span className="size-1.5 animate-[pulse-dot_2.4s_ease-in-out_infinite] rounded-full bg-success" />
+                  4K down to 144p
+                </span>
+                <button
+                  onClick={() => setOpen(false)}
+                  aria-label="Close menu"
+                  className="grid size-9 place-items-center rounded-full bg-fg text-bg"
+                >
+                  <X size={16} weight="bold" />
+                </button>
+              </div>
+
+              <ul className="mt-6 flex flex-col gap-1">
+                {SECTIONS.map((section) => (
+                  <li key={section.id}>
+                    <SectionLink
+                      id={section.id}
+                      home={home}
+                      onClick={() => setOpen(false)}
+                      className={cn(
+                        "display-sm block py-1.5 text-[28px] transition-colors",
+                        home && active === section.watch ? "text-accent" : "text-fg",
+                      )}
+                    >
+                      {section.label}
+                    </SectionLink>
+                  </li>
+                ))}
+                <li>
+                  <Link
+                    href="/downloads"
+                    className={cn(
+                      "display-sm block py-1.5 text-[28px] transition-colors",
+                      pathname === "/downloads" ? "text-accent" : "text-fg",
+                    )}
+                  >
+                    History
+                  </Link>
+                </li>
+              </ul>
+
+              {home ? (
+                <RollAnchor
+                  href="#paste"
+                  variant="ember"
+                  className="mt-7 w-full justify-between"
+                  onClick={() => setOpen(false)}
+                >
+                  Paste a link
+                </RollAnchor>
+              ) : (
+                <RollLink href="/#paste" variant="ember" className="mt-7 w-full justify-between">
+                  Paste a link
+                </RollLink>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </header>
+  );
+}
+
+/*
+  On the landing page a bare anchor lets Lenis run the smooth scroll itself; from
+  /downloads the router has to take us home first, so it becomes a Link.
+*/
+function SectionLink({
+  id,
+  home,
+  children,
+  ...props
+}: { id: string; home: boolean; children: ReactNode } & Omit<
+  React.ComponentProps<"a">,
+  "href" | "children"
+>) {
+  if (home) {
+    return (
+      <a href={`#${id}`} {...props}>
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link href={`/#${id}`} {...props}>
+      {children}
+    </Link>
   );
 }

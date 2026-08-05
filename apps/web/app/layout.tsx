@@ -1,21 +1,27 @@
 import type { Metadata, Viewport } from "next";
-import { Syne, Urbanist } from "next/font/google";
+import { Geist_Mono, Manrope, Urbanist } from "next/font/google";
 import { Toaster } from "sonner";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
-import { Atmosphere } from "@/components/motion/Atmosphere";
 import { SmoothScroll } from "@/components/motion/SmoothScroll";
 import "./globals.css";
 
+/* Urbanist sets the display voice; Manrope carries the reading text. */
 const urbanist = Urbanist({
   subsets: ["latin"],
   variable: "--font-urbanist",
   display: "swap",
 });
 
-const syne = Syne({
+const manrope = Manrope({
   subsets: ["latin"],
-  variable: "--font-syne",
+  variable: "--font-manrope",
+  display: "swap",
+});
+
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
+  variable: "--font-geist-mono",
   display: "swap",
 });
 
@@ -24,16 +30,16 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "Vidyoza — Download videos from YouTube, Instagram, TikTok & more",
+    default: "Vidyoza. Download videos from YouTube, TikTok, Instagram and more",
     template: "%s · Vidyoza",
   },
   description:
-    "Free social media video downloader. Save video and audio from YouTube, Instagram, TikTok, X/Twitter and Facebook in any quality — fast, private, no watermarks.",
+    "Free video downloader for YouTube, TikTok, Instagram, X and Facebook. Any quality from 4K to 144p, audio extraction, live progress. No accounts, no watermarks.",
   keywords: [
     "video downloader",
     "youtube downloader",
-    "instagram downloader",
     "tiktok downloader",
+    "instagram downloader",
     "twitter downloader",
     "facebook downloader",
     "mp3 converter",
@@ -41,44 +47,64 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: "Vidyoza",
-    title: "Vidyoza — Save any video. Any platform.",
+    title: "Vidyoza. Any video, saved in seconds.",
     description:
-      "Free social media video downloader with live progress, every quality from 4K to 144p, and audio extraction.",
+      "Free video downloader with live progress, every quality from 4K to 144p, and audio extraction.",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Vidyoza — Save any video. Any platform.",
+    title: "Vidyoza. Any video, saved in seconds.",
     description:
-      "Free social media video downloader with live progress, every quality from 4K to 144p, and audio extraction.",
+      "Free video downloader with live progress, every quality from 4K to 144p, and audio extraction.",
   },
   robots: { index: true, follow: true },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#101014",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#eeece8" },
+    { media: "(prefers-color-scheme: dark)", color: "#1c1a18" },
+  ],
   width: "device-width",
   initialScale: 1,
 };
 
+/*
+  The next/font variables must sit on <html>: globals.css builds --sans and
+  --display from them at :root, and a var() inside a custom property resolves
+  against the element the property is declared on. Scoped to <body> they would
+  be invisible to those :root rules.
+*/
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark" id="top">
-      <body className={`${urbanist.variable} ${syne.variable} noise antialiased`}>
+    <html
+      lang="en"
+      id="top"
+      className={`${urbanist.variable} ${manrope.variable} ${geistMono.variable}`}
+    >
+      <body className="antialiased">
+        <a
+          href="#content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-fg focus:px-5 focus:py-2.5 focus:text-sm focus:font-medium focus:text-bg"
+        >
+          Skip to content
+        </a>
         <SmoothScroll>
-          <Atmosphere />
           <Navbar />
-          <main className="relative">{children}</main>
+          <main id="content" className="relative">
+            {children}
+          </main>
           <Footer />
         </SmoothScroll>
         <Toaster
           position="bottom-center"
-          theme="dark"
           toastOptions={{
             style: {
-              background: "oklch(0.2 0.015 270 / 90%)",
-              backdropFilter: "blur(16px)",
-              border: "1px solid oklch(1 0 0 / 10%)",
-              color: "oklch(0.96 0.005 260)",
+              background: "var(--surface)",
+              border: "1px solid var(--line-strong)",
+              color: "var(--fg)",
+              borderRadius: "16px",
+              boxShadow: "var(--shadow-md)",
             },
           }}
         />

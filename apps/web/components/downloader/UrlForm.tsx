@@ -1,91 +1,122 @@
 "use client";
 
-import { detectPlatform, isValidHttpUrl, PLATFORM_META, type Platform } from "@vidyoza/shared";
-import { ArrowRight, Link2, Loader2 } from "lucide-react";
-import { useState, type FormEvent } from "react";
-import { toast } from "sonner";
+import { CircleNotch, ClipboardText, LinkSimple, WarningCircle } from "@phosphor-icons/react";
+import { detectPlatform, isValidHttpUrl } from "@vidyoza/shared";
+import { useId, useState, type FormEvent } from "react";
+import { RollButton } from "@/components/ui/RollButton";
 import { cn } from "@/lib/utils";
 
 type UrlFormProps = {
   onSubmit: (url: string) => void;
   loading?: boolean;
-  /** When set, only URLs of this platform are accepted. */
-  restrictTo?: Platform;
   initialUrl?: string;
   className?: string;
 };
 
-export function UrlForm({ onSubmit, loading, restrictTo, initialUrl = "", className }: UrlFormProps) {
+export function UrlForm({ onSubmit, loading, initialUrl = "", className }: UrlFormProps) {
   const [url, setUrl] = useState(initialUrl);
+  const [error, setError] = useState<string | null>(null);
+  const errorId = useId();
+
+  const validate = (value: string): string | null => {
+    if (!value) return "Paste a video link to get started.";
+    if (!isValidHttpUrl(value)) return "That isn't a valid link. Check for typos.";
+    if (!detectPlatform(value)) {
+      return "We don't support that site yet. Try YouTube, TikTok, Instagram, X or Facebook.";
+    }
+    return null;
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const value = url.trim();
-    if (!value) {
-      toast.error("Paste a video link first");
-      return;
-    }
-    if (!isValidHttpUrl(value)) {
-      toast.error("That doesn't look like a valid URL");
-      return;
-    }
-    const platform = detectPlatform(value);
-    if (!platform) {
-      toast.error("This platform isn't supported yet");
-      return;
-    }
-    if (restrictTo && platform !== restrictTo) {
-      toast.error(
-        `This is a ${PLATFORM_META[platform].name} link — use the ${PLATFORM_META[platform].name} downloader instead`,
-      );
-      return;
-    }
+    const problem = validate(value);
+    setError(problem);
+    if (problem) return;
     onSubmit(value);
   };
 
-  return (
-    <form onSubmit={handleSubmit} className={cn("group relative w-full", className)}>
-      {/* Glow */}
-      <div className="absolute -inset-1 rounded-[1.4rem] bg-gradient-to-r from-primary-strong/40 via-primary/25 to-accent/40 opacity-60 blur-lg transition-opacity duration-500 group-focus-within:opacity-100" />
+  /* One tap to fill the field — the whole reason anyone opens this page. */
+  const handlePasteFromClipboard = async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) {
+        setError("Your clipboard is empty. Copy a video link first.");
+        return;
+      }
+      setUrl(text);
+      setError(null);
+    } catch {
+      setError("The browser blocked clipboard access. Paste with Ctrl+V instead.");
+    }
+  };
 
-      <div className="glass relative flex flex-col gap-2 rounded-[1.3rem] p-2 sm:flex-row sm:items-center">
-        <div className="flex flex-1 items-center gap-3 px-3">
-          <Link2 className="size-5 shrink-0 text-muted-foreground" />
+  return (
+    <form onSubmit={handleSubmit} noValidate className={cn("w-full", className)}>
+      <div
+        className={cn(
+          "glass flex flex-col gap-2 rounded-[28px] p-2.5 text-left transition-[box-shadow,outline-color] duration-300 sm:flex-row sm:items-center sm:rounded-full",
+          error
+            ? "outline outline-2 outline-danger/50"
+            : "outline outline-2 outline-transparent focus-within:outline-fg/15",
+        )}
+      >
+        <div className="flex flex-1 items-center gap-3 pl-4 pr-1">
+          <LinkSimple size={20} className="shrink-0 text-muted" />
           <input
             type="url"
             inputMode="url"
             autoComplete="off"
             spellCheck={false}
-            placeholder={
-              restrictTo ? PLATFORM_META[restrictTo].example : "Paste a video link from any platform…"
-            }
+            aria-label="Video link"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+            placeholder="Paste a video link here"
             value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            className="h-12 w-full bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground/60"
+            onChange={(e) => {
+              setUrl(e.target.value);
+              if (error) setError(null);
+            }}
+            className="h-14 w-full min-w-0 bg-transparent text-base text-fg outline-none placeholder:text-muted/70"
           />
+
+          {!url && (
+            <button
+              type="button"
+              onClick={handlePasteFromClipboard}
+              className="hidden shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-[13px] font-medium text-muted transition-colors duration-300 hover:bg-fg/[0.06] hover:text-fg sm:flex"
+            >
+              <ClipboardText size={15} weight="bold" />
+              Paste
+            </button>
+          )}
         </div>
-        <button
+
+        <RollButton
           type="submit"
+          size="lg"
           disabled={loading}
-          className={cn(
-            "inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-2xl px-7 text-sm font-semibold text-white transition-all duration-300",
-            "bg-gradient-to-r from-primary-strong via-primary to-accent shadow-[0_10px_36px_-10px_oklch(0.62_0.24_300/70%)]",
-            "hover:brightness-110 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60",
-          )}
+          className="w-full justify-between sm:w-auto"
+          icon={
+            loading ? (
+              <CircleNotch size={17} weight="bold" className="animate-spin text-accent" />
+            ) : undefined
+          }
         >
-          {loading ? (
-            <>
-              <Loader2 className="size-4 animate-spin" />
-              Fetching…
-            </>
-          ) : (
-            <>
-              Get media
-              <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-0.5" />
-            </>
-          )}
-        </button>
+          {loading ? "Reading media" : "Get the file"}
+        </RollButton>
       </div>
+
+      {error && (
+        <p
+          id={errorId}
+          role="alert"
+          className="mt-3 flex items-start justify-center gap-2 px-2 text-[13px] leading-relaxed text-danger"
+        >
+          <WarningCircle size={15} weight="fill" className="mt-px shrink-0" />
+          {error}
+        </p>
+      )}
     </form>
   );
 }

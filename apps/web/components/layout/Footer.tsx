@@ -1,85 +1,68 @@
-import { Download } from "lucide-react";
+import { ArrowUp } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
-import { PLATFORMS, PLATFORM_META } from "@vidyoza/shared";
-import { PlatformIcon } from "@/components/ui/PlatformIcon";
 
+/* Landing-page bands, in the order they appear above. */
+const SECTIONS = [
+  { href: "/#paste", label: "Downloader" },
+  { href: "/#platforms", label: "Platforms" },
+  { href: "/#features", label: "Features" },
+  { href: "/#how", label: "How it works" },
+  { href: "/#faq", label: "FAQ" },
+];
+
+/* The single ink band that closes every page. Styles itself for that surface. */
 export function Footer() {
   return (
-    <footer className="relative mt-32 border-t border-border">
-      <div className="shell py-14">
-        <div className="flex flex-col gap-10 md:flex-row md:items-start md:justify-between">
-          <div className="max-w-sm space-y-4">
-            <Link href="/" className="flex items-center gap-2.5">
-              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary-strong to-accent text-white">
-                <Download className="size-4.5" strokeWidth={2.5} />
-              </span>
-              <span className="heading text-lg font-bold">Vidyoza.</span>
-            </Link>
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              The fastest way to save videos and audio from your favorite platforms — free,
-              private and without watermarks.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-10 sm:grid-cols-3">
-            <div className="space-y-3">
-              <p className="text-xs font-semibold tracking-[0.2em] text-muted-foreground uppercase">
-                Downloaders
-              </p>
-              <ul className="space-y-2.5">
-                {PLATFORMS.map((p) => (
-                  <li key={p}>
-                    <Link
-                      href={`/${PLATFORM_META[p].slug}`}
-                      className="flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      <PlatformIcon platform={p} className="size-3.5" />
-                      {PLATFORM_META[p].name}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="space-y-3">
-              <p className="text-xs font-semibold tracking-[0.2em] text-muted-foreground uppercase">
-                Product
-              </p>
-              <ul className="space-y-2.5">
-                <li>
-                  <Link
-                    href="/downloads"
-                    className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    Download history
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href="/#features"
-                    className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    Features
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href="/#faq"
-                    className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    FAQ
-                  </Link>
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border pt-8 text-xs text-muted-foreground sm:flex-row">
-          <p>© {new Date().getFullYear()} Vidyoza. All rights reserved.</p>
-          <p>
-            Please respect creators&apos; rights — only download content you are allowed to save.
+    <footer className="bg-ink text-ink-fg">
+      <div className="shell flex flex-col gap-12 py-16 md:flex-row md:items-start md:justify-between">
+        <div className="max-w-sm">
+          <Link href="/" className="flex items-center gap-2.5">
+            <span className="grid size-9 place-items-center rounded-full bg-ink-fg text-[11px] font-bold tracking-tight text-ink">
+              VZ
+            </span>
+            <span className="display-sm text-lg text-ink-fg">Vidyoza</span>
+          </Link>
+          <p className="mt-5 text-sm leading-relaxed text-ink-fg/55">
+            Save video and audio from the platforms you use every day. Free, private, and
+            gone from our servers two hours later.
           </p>
         </div>
+
+        <nav aria-label="Footer" className="grid grid-cols-2 gap-x-14 gap-y-4 text-sm">
+          <div className="flex flex-col gap-3.5">
+            <p className="text-xs tracking-wide text-ink-fg/35">Sections</p>
+            {SECTIONS.map((section) => (
+              <Link
+                key={section.href}
+                href={section.href}
+                className="w-fit text-ink-fg/60 transition-colors duration-300 hover:text-ink-fg"
+              >
+                {section.label}
+              </Link>
+            ))}
+          </div>
+          <div className="flex flex-col gap-3.5">
+            <p className="text-xs tracking-wide text-ink-fg/35">Site</p>
+            <Link
+              href="/downloads"
+              className="w-fit text-ink-fg/60 transition-colors duration-300 hover:text-ink-fg"
+            >
+              History
+            </Link>
+            <a
+              href="#top"
+              className="flex w-fit items-center gap-1.5 text-ink-fg/60 transition-colors duration-300 hover:text-ink-fg"
+            >
+              <ArrowUp size={13} weight="bold" />
+              Back to top
+            </a>
+          </div>
+        </nav>
+      </div>
+
+      <div className="shell flex flex-col justify-between gap-3 border-t border-ink-fg/10 py-7 text-[13px] text-ink-fg/40 sm:flex-row">
+        <p>© {new Date().getFullYear()} Vidyoza</p>
+        <p>Only download content you have the right to save.</p>
       </div>
     </footer>
   );

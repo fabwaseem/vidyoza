@@ -1,6 +1,6 @@
 "use client";
 
-import { cancelFrame, frame } from "framer-motion";
+import { cancelFrame, frame } from "motion/react";
 import { ReactLenis, type LenisRef } from "lenis/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import "lenis/dist/lenis.css";
@@ -32,7 +32,7 @@ export function SmoothScroll({ children }: { children: ReactNode }) {
     <ReactLenis
       root
       ref={lenisRef}
-      options={{ autoRaf: false, lerp: 0.1, duration: 1.2, smoothWheel: true, anchors: true }}
+      options={{ autoRaf: false, lerp: 0.11, duration: 1.1, smoothWheel: true, anchors: true }}
     >
       {children}
     </ReactLenis>

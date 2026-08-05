@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 
 type AnimatedTextProps = {
@@ -9,31 +9,28 @@ type AnimatedTextProps = {
   delay?: number;
   /** Seconds between each word. */
   stagger?: number;
-  as?: "h1" | "h2" | "h3" | "p" | "span";
 };
 
-/** Word-by-word rise-and-reveal, in the style of high-end portfolio sites. */
-export function AnimatedText({
-  text,
-  className,
-  delay = 0,
-  stagger = 0.06,
-  as: Tag = "span",
-}: AnimatedTextProps) {
+/** Word-by-word rise reveal for display headlines. */
+export function AnimatedText({ text, className, delay = 0, stagger = 0.05 }: AnimatedTextProps) {
+  const reduce = useReducedMotion();
   const words = text.split(" ");
   return (
-    <Tag className={cn("inline-block", className)} aria-label={text}>
+    <span className={cn("inline-block", className)} aria-label={text}>
       {words.map((word, i) => (
-        <span key={`${word}-${i}`} className="inline-block overflow-hidden pb-[0.08em] align-bottom">
+        <span
+          key={`${word}-${i}`}
+          className="inline-block overflow-hidden pb-[0.1em] -mb-[0.1em] align-bottom"
+        >
           <motion.span
             className="inline-block"
-            initial={{ y: "110%", opacity: 0 }}
-            whileInView={{ y: 0, opacity: 1 }}
+            initial={reduce ? false : { y: "108%" }}
+            whileInView={{ y: 0 }}
             viewport={{ once: true }}
             transition={{
               delay: delay + i * stagger,
-              duration: 0.7,
-              ease: [0.22, 1, 0.36, 1],
+              duration: 0.65,
+              ease: [0.16, 1, 0.3, 1],
             }}
           >
             {word}
@@ -41,6 +38,6 @@ export function AnimatedText({
           </motion.span>
         </span>
       ))}
-    </Tag>
+    </span>
   );
 }

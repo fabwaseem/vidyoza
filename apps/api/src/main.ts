@@ -1,13 +1,21 @@
 import { ValidationPipe, VersioningType } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
 import { AppConfigService } from "./config/app-config.service";
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule, { bufferLogs: false });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: false,
+  });
   const config = app.get(AppConfigService);
+
+  // All real traffic arrives via the Next.js proxy (and often a platform LB in
+  // front of that). Without trust proxy, req.ip is the proxy's address and
+  // per-IP rate limiting would throttle every visitor as one client.
+  app.set("trust proxy", true);
 
   app.enableShutdownHooks();
   app.use(
@@ -73,23 +81,28 @@ async function bootstrap(): Promise<void> {
     maxAge: 3600,
   });
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle("Vidyoza API v2")
-    .setDescription(
-      "Robust social media download engine — media info, download jobs with live SSE progress, secure file delivery.",
-    )
-    .setVersion("2.0.0")
-    .addApiKey({ type: "apiKey", in: "header", name: "X-API-Key" }, "api-key")
-    .addApiKey({ type: "apiKey", in: "header", name: "X-Admin-Token" }, "admin-token")
-    .build();
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup("docs", app, document, {
-    swaggerOptions: { persistAuthorization: true, tagsSorter: "alpha" },
-  });
+  if (config.swaggerEnabled) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle("Vidyoza API v2")
+      .setDescription(
+        "Robust social media download engine — media info, download jobs with live SSE progress, secure file delivery.",
+      )
+      .setVersion("2.0.0")
+      .addApiKey({ type: "apiKey", in: "header", name: "X-API-Key" }, "api-key")
+      .addApiKey({ type: "apiKey", in: "header", name: "X-Admin-Token" }, "admin-token")
+      .build();
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup("docs", app, document, {
+      swaggerOptions: { persistAuthorization: true, tagsSorter: "alpha" },
+    });
+  }
 
   await app.listen(config.port);
   // eslint-disable-next-line no-console
-  console.log(`Vidyoza API v2 listening on http://localhost:${config.port} (docs at /docs)`);
+  console.log(
+    `Vidyoza API v2 listening on http://localhost:${config.port}` +
+      (config.swaggerEnabled ? " (docs at /docs)" : ""),
+  );
 }
 
 void bootstrap();

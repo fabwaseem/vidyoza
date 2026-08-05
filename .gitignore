@@ -8,6 +8,9 @@ dist/
 out/
 *.tsbuildinfo
 
+# generated Prisma client (recreated by `prisma generate`)
+apps/api/src/generated/
+
 # runtime data
 apps/api/data/
 apps/api/downloads/

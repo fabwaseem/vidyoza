@@ -2,7 +2,6 @@ import { Controller, Get, Headers, Param, Res } from "@nestjs/common";
 import { ApiOperation, ApiParam, ApiProduces, ApiResponse, ApiTags } from "@nestjs/swagger";
 import { SkipThrottle } from "@nestjs/throttler";
 import type { Response } from "express";
-import { Public } from "../common/decorators/public.decorator";
 import { FilesService } from "./files.service";
 
 @ApiTags("Files")
@@ -10,7 +9,6 @@ import { FilesService } from "./files.service";
 export class FilesController {
   constructor(private readonly files: FilesService) {}
 
-  @Public()
   @SkipThrottle()
   @Get(":filename")
   @ApiOperation({ summary: "Stream a finished download (supports HTTP range)" })
@@ -29,7 +27,6 @@ export class FilesController {
     stream.pipe(res);
   }
 
-  @Public()
   @Get(":filename/metadata")
   @ApiOperation({ summary: "Metadata for a finished download" })
   @ApiParam({ name: "filename" })

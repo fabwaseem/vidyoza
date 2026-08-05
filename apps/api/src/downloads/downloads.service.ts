@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable, Logger } from "@nestjs/common";
 import type { DownloadJob, JobStatus } from "@vidyoza/shared";
 import { detectPlatform, isTerminalStatus } from "@vidyoza/shared";
-import type { Download } from "@prisma/client";
+import type { Download } from "../generated/prisma/client";
 import * as fs from "fs/promises";
 import { join } from "path";
 import { AppConfigService } from "../config/app-config.service";

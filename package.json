@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "description": "Vidyoza v2 — social media video downloader monorepo (NestJS API + Next.js web)",
-  "packageManager": "pnpm@9.15.0",
+  "packageManager": "pnpm@11.20.0",
   "engines": {
     "node": ">=20"
   },
@@ -23,7 +23,9 @@
     "prisma:studio": "pnpm --filter @vidyoza/api prisma:studio"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2",
-    "prettier": "^3.4.2"
+    "@types/node": "^26.1.2",
+    "api": "^7.0.0",
+    "concurrently": "^10.0.4",
+    "prettier": "^3.9.6"
   }
 }

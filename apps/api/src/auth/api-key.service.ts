@@ -9,10 +9,15 @@ export interface ValidatedKey {
   maxDurationSeconds: number;
 }
 
+const VALIDATION_CACHE_TTL_MS = 30_000;
+const VALIDATION_CACHE_MAX = 1000;
+
 @Injectable()
 export class ApiKeyService {
   /** In-memory sliding window: keyId -> request timestamps (ms). */
   private readonly windows = new Map<string, number[]>();
+  /** Short-lived validation cache: raw key -> result. Saves a DB hit per request. */
+  private readonly cache = new Map<string, { value: ValidatedKey | null; expires: number }>();
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -41,6 +46,7 @@ export class ApiKeyService {
   }
 
   async blockKey(id: string, reason: string) {
+    this.cache.clear();
     return this.prisma.apiKey.update({
       where: { id },
       data: { isBlocked: true, blockReason: reason },
@@ -48,33 +54,62 @@ export class ApiKeyService {
   }
 
   async deleteKey(id: string) {
+    this.cache.clear();
     return this.prisma.apiKey.delete({ where: { id } });
   }
 
   /** Returns the key record when valid, or null. */
   async validate(rawKey: string): Promise<ValidatedKey | null> {
     if (!rawKey || rawKey.length > 128) return null;
+
+    // Cache hits skip the DB entirely — including misses, so garbage keys
+    // can't be used to hammer the database.
+    const cached = this.cache.get(rawKey);
+    if (cached && cached.expires > Date.now()) return cached.value;
+
     const record = await this.prisma.apiKey.findUnique({ where: { key: rawKey } });
-    if (!record) return null;
-    if (record.isBlocked) return null;
-    if (record.expiresAt && record.expiresAt.getTime() < Date.now()) return null;
+    const valid =
+      record &&
+      !record.isBlocked &&
+      (!record.expiresAt || record.expiresAt.getTime() >= Date.now());
 
-    void this.prisma.apiKey
-      .update({ where: { id: record.id }, data: { lastUsedAt: new Date() } })
-      .catch(() => undefined);
+    const value: ValidatedKey | null = valid
+      ? {
+          id: record.id,
+          name: record.name,
+          rateLimitPerMinute: record.rateLimitPerMinute,
+          maxDurationSeconds: record.maxDurationSeconds,
+        }
+      : null;
 
-    return {
-      id: record.id,
-      name: record.name,
-      rateLimitPerMinute: record.rateLimitPerMinute,
-      maxDurationSeconds: record.maxDurationSeconds,
-    };
+    if (this.cache.size >= VALIDATION_CACHE_MAX) {
+      // Drop the oldest entry (Map preserves insertion order).
+      const oldest = this.cache.keys().next().value;
+      if (oldest !== undefined) this.cache.delete(oldest);
+    }
+    this.cache.set(rawKey, { value, expires: Date.now() + VALIDATION_CACHE_TTL_MS });
+
+    if (value && record) {
+      void this.prisma.apiKey
+        .update({ where: { id: record.id }, data: { lastUsedAt: new Date() } })
+        .catch(() => undefined);
+    }
+
+    return value;
   }
 
   /** Per-key sliding-window rate limit. Returns remaining quota or -1 when exceeded. */
   consumeQuota(key: ValidatedKey): number {
     const now = Date.now();
     const windowMs = 60_000;
+
+    // Opportunistic pruning keeps the map from growing with dead keys.
+    if (this.windows.size > 1000) {
+      for (const [id, stamps] of this.windows) {
+        if (stamps.every((t) => now - t >= windowMs)) this.windows.delete(id);
+      }
+    }
+
     const stamps = (this.windows.get(key.id) ?? []).filter((t) => now - t < windowMs);
     if (stamps.length >= key.rateLimitPerMinute) {
       this.windows.set(key.id, stamps);

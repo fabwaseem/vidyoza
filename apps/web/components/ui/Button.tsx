@@ -3,7 +3,7 @@
 import { cn } from "@/lib/utils";
 import { forwardRef, type ButtonHTMLAttributes } from "react";
 
-type Variant = "primary" | "secondary" | "ghost" | "destructive";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "inverted";
 type Size = "sm" | "md" | "lg";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -11,20 +11,20 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: Size;
 }
 
+/* Radius system: all interactive controls are pills. */
 const variants: Record<Variant, string> = {
-  primary:
-    "bg-gradient-to-r from-primary-strong via-primary to-accent text-white shadow-[0_8px_32px_-8px_oklch(0.62_0.24_300/60%)] hover:brightness-110 active:brightness-95",
+  primary: "bg-accent text-accent-fg hover:bg-accent-hover",
   secondary:
-    "glass text-foreground hover:bg-[oklch(0.26_0.02_270/70%)] active:scale-[0.99]",
-  ghost: "text-muted-foreground hover:text-foreground hover:bg-[oklch(1_0_0/6%)]",
-  destructive:
-    "bg-destructive/15 text-destructive border border-destructive/30 hover:bg-destructive/25",
+    "bg-surface text-fg shadow-[var(--shadow-sm)] hover:shadow-[var(--shadow-md)]",
+  ghost: "text-muted hover:text-fg hover:bg-fg/[0.05]",
+  danger: "bg-transparent text-danger border border-danger/40 hover:bg-danger/10",
+  inverted: "bg-fg text-bg hover:bg-fg/90",
 };
 
 const sizes: Record<Size, string> = {
-  sm: "h-9 px-4 text-sm rounded-lg gap-1.5",
-  md: "h-11 px-6 text-sm rounded-xl gap-2",
-  lg: "h-14 px-8 text-base rounded-2xl gap-2.5",
+  sm: "h-9 px-4 text-sm gap-1.5",
+  md: "h-11 px-6 text-[15px] gap-2",
+  lg: "h-13 px-8 text-base gap-2.5",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
@@ -35,7 +35,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     <button
       ref={ref}
       className={cn(
-        "inline-flex items-center justify-center font-medium transition-all duration-300 outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+        "inline-flex items-center justify-center whitespace-nowrap rounded-full font-medium",
+        "transition-[background-color,border-color,box-shadow,color,opacity,transform] duration-300",
+        "active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50",
         variants[variant],
         sizes[size],
         className,

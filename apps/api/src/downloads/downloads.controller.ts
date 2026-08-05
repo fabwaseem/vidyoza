@@ -14,9 +14,8 @@ import {
 import { ApiOperation, ApiParam, ApiResponse, ApiSecurity, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import type { JobEvent } from "@vidyoza/shared";
-import { Observable, map } from "rxjs";
+import { Observable, endWith, ignoreElements, interval, map, merge, takeUntil } from "rxjs";
 import type { AuthedRequest } from "../auth/api-key.guard";
-import { Public } from "../common/decorators/public.decorator";
 import { DownloadsService } from "./downloads.service";
 import { CreateDownloadDto } from "./dto/create-download.dto";
 
@@ -41,7 +40,6 @@ export class DownloadsController {
     return this.downloads.create(dto, req.apiKey);
   }
 
-  @Public()
   @Get(":id")
   @ApiOperation({ summary: "Get a download job by id" })
   @ApiParam({ name: "id", format: "uuid" })
@@ -49,7 +47,6 @@ export class DownloadsController {
     return this.downloads.get(id);
   }
 
-  @Public()
   @Sse(":id/events")
   @ApiOperation({
     summary: "Live job events (SSE)",
@@ -57,12 +54,19 @@ export class DownloadsController {
       "Server-Sent Events stream: status, progress, complete and error events serialized as JSON.",
   })
   events(@Param("id", ParseUUIDPipe) id: string): Observable<SseMessage> {
-    return this.downloads.events$(id).pipe(
-      map((event: JobEvent): SseMessage => ({ data: JSON.stringify(event) })),
+    const events$ = this.downloads
+      .events$(id)
+      .pipe(map((event: JobEvent): SseMessage => ({ data: JSON.stringify(event) })));
+    // Heartbeat keeps the stream alive through proxies that reap idle
+    // connections (the Next.js rewrite proxy among them). Clients ignore it.
+    const done$ = events$.pipe(ignoreElements(), endWith(null));
+    const heartbeat$ = interval(15_000).pipe(
+      map((): SseMessage => ({ data: '{"type":"ping"}' })),
+      takeUntil(done$),
     );
+    return merge(events$, heartbeat$);
   }
 
-  @Public()
   @Delete(":id")
   @ApiOperation({ summary: "Cancel a queued or running download" })
   @ApiResponse({ status: 200, description: "Job cancelled" })

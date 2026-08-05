@@ -1,0 +1,33 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# builds
+dist/
+.next/
+out/
+*.tsbuildinfo
+
+# runtime data
+apps/api/data/
+apps/api/downloads/
+apps/api/bin/
+apps/api/cookies.txt
+*.db
+*.db-journal
+
+# env
+.env
+.env.*
+!.env.example
+
+# logs
+*.log
+logs/
+
+# misc
+.DS_Store
+Thumbs.db
+coverage/
+.turbo/
+.vercel/

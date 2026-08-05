@@ -1,0 +1,293 @@
+import { HttpStatus, Injectable, Logger } from "@nestjs/common";
+import type { DownloadJob, JobStatus } from "@vidyoza/shared";
+import { detectPlatform, isTerminalStatus } from "@vidyoza/shared";
+import type { Download } from "@prisma/client";
+import * as fs from "fs/promises";
+import { join } from "path";
+import { AppConfigService } from "../config/app-config.service";
+import { ApiException, ErrorCode } from "../common/errors";
+import { sanitizeFilename } from "../common/utils/filename";
+import { CancelledError, YtdlpService } from "../engine/ytdlp.service";
+import { PrismaService } from "../prisma/prisma.service";
+import type { ValidatedKey } from "../auth/api-key.service";
+import { CreateDownloadDto } from "./dto/create-download.dto";
+import { JobEventsService } from "./job-events.service";
+import { JobQueue } from "./job-queue";
+
+const MAX_PENDING_JOBS = 50;
+
+@Injectable()
+export class DownloadsService {
+  private readonly logger = new Logger(DownloadsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ytdlp: YtdlpService,
+    private readonly queue: JobQueue,
+    private readonly events: JobEventsService,
+    private readonly config: AppConfigService,
+  ) {}
+
+  async create(dto: CreateDownloadDto, apiKey?: ValidatedKey): Promise<DownloadJob> {
+    const platform = detectPlatform(dto.url);
+    if (!platform) {
+      throw new ApiException(
+        ErrorCode.UNSUPPORTED_PLATFORM,
+        "This URL does not belong to a supported platform (YouTube, Instagram, TikTok, X/Twitter, Facebook).",
+      );
+    }
+
+    if (this.queue.size >= MAX_PENDING_JOBS) {
+      throw new ApiException(
+        ErrorCode.QUEUE_FULL,
+        "The download queue is full right now. Please try again in a minute.",
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+
+    if (dto.clipStart != null && dto.clipEnd != null && dto.clipEnd <= dto.clipStart) {
+      throw new ApiException(ErrorCode.INVALID_URL, "clipEnd must be greater than clipStart.");
+    }
+
+    const record = await this.prisma.download.create({
+      data: {
+        url: dto.url,
+        platform,
+        kind: dto.kind,
+        status: "QUEUED",
+        quality: dto.quality ?? (dto.kind === "video" ? "highest" : "best"),
+        format: dto.format ?? (dto.kind === "video" ? "mp4" : "mp3"),
+        apiKeyId: apiKey?.id ?? null,
+      },
+    });
+
+    this.events.emit(record.id, { type: "status", status: "QUEUED" });
+    this.queue.enqueue(record.id, () => this.runJob(record.id, dto, apiKey));
+
+    return this.toJob(record);
+  }
+
+  async get(id: string): Promise<DownloadJob> {
+    const record = await this.prisma.download.findUnique({ where: { id } });
+    if (!record) {
+      throw new ApiException(ErrorCode.JOB_NOT_FOUND, "Download not found", HttpStatus.NOT_FOUND);
+    }
+    return this.toJob(record);
+  }
+
+  async cancel(id: string): Promise<DownloadJob> {
+    const record = await this.prisma.download.findUnique({ where: { id } });
+    if (!record) {
+      throw new ApiException(ErrorCode.JOB_NOT_FOUND, "Download not found", HttpStatus.NOT_FOUND);
+    }
+    if (isTerminalStatus(record.status as JobStatus)) {
+      throw new ApiException(
+        ErrorCode.JOB_NOT_CANCELLABLE,
+        `Download is already ${record.status.toLowerCase()}.`,
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    this.queue.cancel(id);
+    const updated = await this.prisma.download.update({
+      where: { id },
+      data: { status: "CANCELLED", error: "Cancelled by user" },
+    });
+    this.events.finish(id, { type: "error", message: "Download cancelled", code: "CANCELLED" });
+    return this.toJob(updated);
+  }
+
+  events$(id: string) {
+    return this.events.stream(id);
+  }
+
+  /** Full lifecycle of one download job. Runs inside the queue. */
+  private async runJob(
+    jobId: string,
+    dto: CreateDownloadDto,
+    apiKey?: ValidatedKey,
+  ): Promise<void> {
+    if (this.queue.wasCancelled(jobId)) return;
+
+    const fail = async (message: string) => {
+      await this.update(jobId, { status: "FAILED", error: message });
+      this.events.finish(jobId, { type: "error", message });
+    };
+
+    try {
+      await this.update(jobId, { status: "FETCHING_INFO" });
+      this.events.emit(jobId, { type: "status", status: "FETCHING_INFO" });
+
+      const info = await this.ytdlp.getMediaInfo(dto.url);
+
+      if (info.isLive) {
+        await fail("Live streams cannot be downloaded until they finish.");
+        return;
+      }
+
+      const maxDuration = apiKey?.maxDurationSeconds ?? this.config.maxDurationSeconds;
+      if (info.durationSeconds && info.durationSeconds > maxDuration) {
+        await fail(
+          `Media duration (${Math.round(info.durationSeconds / 60)} min) exceeds the allowed limit of ${Math.round(maxDuration / 60)} min.`,
+        );
+        return;
+      }
+
+      if (this.queue.wasCancelled(jobId)) return;
+
+      const format = (dto.format ?? (dto.kind === "video" ? "mp4" : "mp3")) as string;
+      const quality = (dto.quality ?? (dto.kind === "video" ? "highest" : "best")) as string;
+      const base = `${sanitizeFilename(info.title, 80)} [${quality}] ${jobId.slice(0, 8)}`;
+      const expectedFilename = `${base}.${format}`;
+
+      await fs.mkdir(this.config.downloadsDir, { recursive: true });
+      // %(ext)s lets yt-dlp pick the container during download; post-processors
+      // remux/convert it to the requested format keeping the same basename.
+      const outputTemplate = join(this.config.downloadsDir, `${base}.%(ext)s`);
+
+      await this.update(jobId, {
+        status: "DOWNLOADING",
+        title: info.title,
+        thumbnail: info.thumbnail,
+        filename: expectedFilename,
+      });
+      this.events.emit(jobId, { type: "status", status: "DOWNLOADING" });
+
+      let lastDbUpdate = 0;
+      const { child, done } = await this.ytdlp.spawnDownload({
+        url: dto.url,
+        request: { ...dto },
+        outputPath: outputTemplate,
+        onProgress: (p) => {
+          this.events.emit(jobId, {
+            type: "progress",
+            status: "DOWNLOADING",
+            percentage: p.percentage,
+            downloadedBytes: p.downloadedBytes,
+            totalBytes: p.totalBytes,
+            speed: p.speed,
+            eta: p.eta,
+          });
+          const now = Date.now();
+          if (now - lastDbUpdate > 1500) {
+            lastDbUpdate = now;
+            void this.update(jobId, { progress: p.percentage }).catch(() => undefined);
+          }
+        },
+      });
+
+      this.queue.registerProcess(jobId, child);
+      try {
+        await done;
+      } finally {
+        this.queue.releaseProcess(jobId);
+      }
+
+      if (this.queue.wasCancelled(jobId)) {
+        await this.cleanupPartials(base);
+        return;
+      }
+
+      const finalFilename = await this.resolveFinalFile(base, expectedFilename);
+      if (!finalFilename) {
+        await fail("Download finished but the output file could not be located.");
+        return;
+      }
+
+      const stat = await fs.stat(join(this.config.downloadsDir, finalFilename));
+      const expiresAt = new Date(Date.now() + this.config.fileTtlMinutes * 60 * 1000);
+
+      const record = await this.update(jobId, {
+        status: "COMPLETED",
+        filename: finalFilename,
+        fileSizeBytes: BigInt(stat.size),
+        progress: 100,
+        completedAt: new Date(),
+        expiresAt,
+        error: null,
+      });
+
+      this.events.finish(jobId, { type: "complete", job: this.toJob(record) });
+      this.logger.log(`Job ${jobId} completed: ${finalFilename}`);
+    } catch (error) {
+      if (error instanceof CancelledError || this.queue.wasCancelled(jobId)) {
+        this.logger.log(`Job ${jobId} cancelled`);
+        const record = await this.prisma.download.findUnique({ where: { id: jobId } });
+        if (record?.filename) {
+          await this.cleanupPartials(record.filename.replace(/\.[^.]+$/, ""));
+        }
+        return;
+      }
+      const message = error instanceof Error ? error.message : "Download failed.";
+      this.logger.warn(`Job ${jobId} failed: ${message}`);
+      await fail(message);
+    }
+  }
+
+  /** yt-dlp may output a different container than expected — locate the real file. */
+  private async resolveFinalFile(
+    base: string,
+    expectedFilename: string,
+  ): Promise<string | null> {
+    const dir = this.config.downloadsDir;
+    try {
+      await fs.access(join(dir, expectedFilename));
+      return expectedFilename;
+    } catch {
+      // fall through to directory scan
+    }
+    try {
+      const files = await fs.readdir(dir);
+      const match = files.find(
+        (f) => f.startsWith(base) && !f.endsWith(".part") && !f.endsWith(".ytdl"),
+      );
+      return match ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async cleanupPartials(base: string): Promise<void> {
+    try {
+      const dir = this.config.downloadsDir;
+      const files = await fs.readdir(dir);
+      await Promise.all(
+        files
+          .filter((f) => f.startsWith(base))
+          .map((f) => fs.unlink(join(dir, f)).catch(() => undefined)),
+      );
+    } catch {
+      // best-effort cleanup
+    }
+  }
+
+  private update(id: string, data: Record<string, unknown>) {
+    return this.prisma.download.update({ where: { id }, data });
+  }
+
+  toJob(record: Download): DownloadJob {
+    return {
+      id: record.id,
+      platform: record.platform as DownloadJob["platform"],
+      url: record.url,
+      kind: record.kind as DownloadJob["kind"],
+      status: record.status as JobStatus,
+      title: record.title,
+      thumbnail: record.thumbnail,
+      quality: record.quality,
+      format: record.format,
+      filename: record.filename,
+      fileUrl:
+        record.status === "COMPLETED" && record.filename
+          ? `/v2/files/${encodeURIComponent(record.filename)}`
+          : null,
+      fileSizeBytes: record.fileSizeBytes != null ? Number(record.fileSizeBytes) : null,
+      error: record.error,
+      progress: record.progress,
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString(),
+      completedAt: record.completedAt?.toISOString() ?? null,
+      expiresAt: record.expiresAt?.toISOString() ?? null,
+    };
+  }
+}

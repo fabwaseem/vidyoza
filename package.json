@@ -1,0 +1,29 @@
+{
+  "name": "vidyoza",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Vidyoza v2 — social media video downloader monorepo (NestJS API + Next.js web)",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "pnpm --filter @vidyoza/shared build && pnpm --filter @vidyoza/api build && pnpm --filter @vidyoza/web build",
+    "build:shared": "pnpm --filter @vidyoza/shared build",
+    "build:api": "pnpm --filter @vidyoza/api build",
+    "build:web": "pnpm --filter @vidyoza/web build",
+    "dev": "pnpm build:shared && concurrently --kill-others --names api,web --prefix-colors blue,magenta \"pnpm:dev:api\" \"pnpm:dev:web\"",
+    "dev:api": "pnpm --filter @vidyoza/api dev",
+    "dev:web": "pnpm --filter @vidyoza/web dev",
+    "lint": "pnpm -r --if-present lint",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "format": "prettier --write \"apps/**/*.{ts,tsx}\" \"packages/**/*.ts\"",
+    "prisma:generate": "pnpm --filter @vidyoza/api prisma:generate",
+    "prisma:migrate": "pnpm --filter @vidyoza/api prisma:migrate",
+    "prisma:studio": "pnpm --filter @vidyoza/api prisma:studio"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "prettier": "^3.4.2"
+  }
+}

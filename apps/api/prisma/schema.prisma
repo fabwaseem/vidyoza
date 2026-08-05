@@ -1,0 +1,53 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// SQLite has no native enums — status/platform/kind are validated at the
+// application layer against the shared union types in @vidyoza/shared.
+
+model ApiKey {
+  id                 String     @id @default(uuid())
+  key                String     @unique
+  name               String
+  isBlocked          Boolean    @default(false)
+  blockReason        String?
+  rateLimitPerMinute Int        @default(100)
+  maxDurationSeconds Int        @default(3600)
+  lastUsedAt         DateTime?
+  expiresAt          DateTime?
+  downloads          Download[]
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  @@index([key])
+}
+
+model Download {
+  id            String    @id @default(uuid())
+  url           String
+  platform      String
+  kind          String // "video" | "audio"
+  status        String    @default("QUEUED")
+  title         String?
+  thumbnail     String?
+  quality       String?
+  format        String?
+  filename      String?
+  fileSizeBytes BigInt?
+  error         String?
+  progress      Float     @default(0)
+  apiKey        ApiKey?   @relation(fields: [apiKeyId], references: [id])
+  apiKeyId      String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  completedAt   DateTime?
+  expiresAt     DateTime?
+
+  @@index([status])
+  @@index([createdAt])
+}

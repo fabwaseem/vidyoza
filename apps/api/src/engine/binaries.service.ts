@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
-import { exec } from "child_process";
+import { Cron, CronExpression } from "@nestjs/schedule";
+import { execFile } from "child_process";
 import extract from "extract-zip";
 import { https } from "follow-redirects";
 import * as fsSync from "fs";
@@ -9,125 +10,376 @@ import * as path from "path";
 import { promisify } from "util";
 import { AppConfigService } from "../config/app-config.service";
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
-const BINARY_URLS = {
-  ytdlpWin64: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
-  ytdlpWin32: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_x86.exe",
-  ytdlpMacos: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos",
-  ytdlpLinux: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp",
-  ffmpegWin64:
+const RELEASE_BASE = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
+
+const FFMPEG_URLS: Partial<Record<string, string>> = {
+  "win32:x64":
     "https://github.com/iqbal-rashed/ytdlp-nodejs/releases/download/ffmpeg-release/ffmpeg-win64.zip",
-  ffmpegWin32:
+  "win32:ia32":
     "https://github.com/iqbal-rashed/ytdlp-nodejs/releases/download/ffmpeg-release/ffmpeg-win32.zip",
-  ffmpegLinux:
+  "linux:x64":
     "https://github.com/iqbal-rashed/ytdlp-nodejs/releases/download/ffmpeg-release/ffmpeg-linux64.zip",
-  ffmpegMacos:
+  "darwin:x64":
+    "https://github.com/iqbal-rashed/ytdlp-nodejs/releases/download/ffmpeg-release/ffmpeg-macos.zip",
+  "darwin:arm64":
     "https://github.com/iqbal-rashed/ytdlp-nodejs/releases/download/ffmpeg-release/ffmpeg-macos.zip",
 };
 
+/** How yt-dlp is invoked: `command [...argsPrefix, ...ytdlpArgs]`. */
+export interface YtdlpInvocation {
+  command: string;
+  argsPrefix: string[];
+  /** Where the executable came from — surfaced in /health for diagnostics. */
+  source: "env" | "system" | "managed-binary" | "python-module" | "managed-zipimport";
+}
+
 /**
- * Ensures yt-dlp and ffmpeg binaries exist locally, downloading them on first
- * boot. Prefers system-installed ffmpeg when available.
+ * Resolves working yt-dlp + ffmpeg executables under any deployment condition.
+ *
+ * Every candidate is verified by actually running `--version` before it is
+ * accepted, because the failure modes differ per host: Alpine/musl containers
+ * can't run the glibc standalone binary, slim images lack Python for the
+ * zipimport build, read-only filesystems reject the managed download, and PATH
+ * setups vary. The chain tries, in order:
+ *
+ *   1. YTDLP_PATH env override
+ *   2. `yt-dlp` on PATH (apt/apk/brew/pip installs)
+ *   3. previously downloaded managed binary
+ *   4. `python3 -m yt_dlp` (pip-installed module)
+ *   5. fresh download of the standalone binary for this OS/arch
+ *   6. fresh download of the zipimport build, run through Python
+ *
+ * Setup failures never crash boot; they are retried with a cooldown on the
+ * next request and reported through /health.
  */
 @Injectable()
 export class BinariesService implements OnModuleInit {
   private readonly logger = new Logger(BinariesService.name);
-  private _ytdlpPath = "";
+
+  private invocation: YtdlpInvocation | null = null;
   private _ffmpegPath = "";
-  private ready: Promise<void> | null = null;
+  private _cookiesPath = "";
+  private pythonCmd: string | null = null;
+
+  private setupPromise: Promise<void> | null = null;
+  private lastError: string | null = null;
+  private lastAttemptAt = 0;
+  private static readonly RETRY_COOLDOWN_MS = 30_000;
 
   constructor(private readonly config: AppConfigService) {}
 
-  get ytdlpPath(): string {
-    return this._ytdlpPath;
+  get ytdlp(): YtdlpInvocation {
+    if (!this.invocation) {
+      throw new Error(
+        `The download engine is not ready${this.lastError ? `: ${this.lastError}` : ""}. It retries automatically — please try again shortly.`,
+      );
+    }
+    return this.invocation;
   }
 
   get ffmpegPath(): string {
     return this._ffmpegPath;
   }
 
+  /** Resolved cookies file (COOKIES_FILE, or COOKIES_B64 written to disk). */
+  get cookiesPath(): string {
+    return this._cookiesPath;
+  }
+
   async onModuleInit(): Promise<void> {
-    this.ready = this.setup().catch((err) => {
-      this.logger.error(`Binary setup failed: ${err.message}`);
-      throw err;
-    });
-    await this.ready;
+    // Kick off setup but never block or crash boot on it — a temporary GitHub
+    // outage must not take the whole API down.
+    void this.ensureReady().catch(() => undefined);
   }
 
-  /** Await this before spawning any process. */
+  /** Await this before spawning any process. Retries failed setups with a cooldown. */
   async ensureReady(): Promise<void> {
-    if (this.ready) await this.ready;
-  }
+    if (this.invocation) return;
 
-  async versions(): Promise<{ ytdlp: string | null; ffmpeg: boolean }> {
-    let ytdlp: string | null = null;
-    try {
-      const { stdout } = await execAsync(`"${this._ytdlpPath}" --version`);
-      ytdlp = stdout.trim();
-    } catch {
-      ytdlp = null;
+    if (!this.setupPromise) {
+      const now = Date.now();
+      if (this.lastError && now - this.lastAttemptAt < BinariesService.RETRY_COOLDOWN_MS) {
+        throw new Error(`Download engine unavailable: ${this.lastError}`);
+      }
+      this.lastAttemptAt = now;
+      this.setupPromise = this.setup()
+        .then(() => {
+          this.lastError = null;
+        })
+        .catch((err: Error) => {
+          this.lastError = err.message;
+          this.logger.error(`Engine setup failed: ${err.message}`);
+          throw err;
+        })
+        .finally(() => {
+          this.setupPromise = null;
+        });
     }
-    return { ytdlp, ffmpeg: Boolean(this._ffmpegPath) };
+    await this.setupPromise;
   }
 
-  /** Self-update yt-dlp (it ships its own -U updater). */
-  async updateYtdlp(): Promise<string> {
-    const { stdout } = await execAsync(`"${this._ytdlpPath}" -U`);
-    return stdout.trim();
+  async versions(): Promise<{
+    ytdlp: string | null;
+    ytdlpSource: string | null;
+    ffmpeg: boolean;
+    error: string | null;
+  }> {
+    let version: string | null = null;
+    if (this.invocation) {
+      try {
+        version = (await this.runYtdlp(["--version"])).trim();
+      } catch {
+        version = null;
+      }
+    }
+    return {
+      ytdlp: version,
+      ytdlpSource: this.invocation?.source ?? null,
+      ffmpeg: Boolean(this._ffmpegPath),
+      error: this.lastError,
+    };
   }
+
+  /** yt-dlp extractors break often; stale versions are the #1 cause of production failures. */
+  @Cron(CronExpression.EVERY_DAY_AT_4AM)
+  async autoUpdate(): Promise<void> {
+    if (!this.config.ytdlpAutoUpdate || !this.invocation) return;
+    try {
+      const updated = await this.updateYtdlp();
+      this.logger.log(`yt-dlp auto-update: ${updated.split("\n").at(-1)}`);
+    } catch (err) {
+      this.logger.warn(`yt-dlp auto-update failed: ${(err as Error).message}`);
+    }
+  }
+
+  async updateYtdlp(): Promise<string> {
+    const inv = this.ytdlp;
+    if (inv.source === "managed-binary" || inv.source === "env") {
+      return (await this.runYtdlp(["-U"])).trim();
+    }
+    if (inv.source === "python-module" && this.pythonCmd) {
+      const { stdout } = await execFileAsync(
+        this.pythonCmd,
+        ["-m", "pip", "install", "--upgrade", "yt-dlp"],
+        { timeout: 120_000, windowsHide: true },
+      );
+      return stdout.trim();
+    }
+    if (inv.source === "managed-zipimport") {
+      // Re-download the latest zipimport build in place.
+      await this.downloadFile(`${RELEASE_BASE}/yt-dlp`, inv.argsPrefix[0]);
+      return "re-downloaded latest zipimport build";
+    }
+    return "system-managed installation — update it through your package manager";
+  }
+
+  private async runYtdlp(args: string[]): Promise<string> {
+    const inv = this.ytdlp;
+    const { stdout } = await execFileAsync(inv.command, [...inv.argsPrefix, ...args], {
+      timeout: 30_000,
+      windowsHide: true,
+    });
+    return stdout;
+  }
+
+  // ---------------------------------------------------------------- setup --
 
   private async setup(): Promise<void> {
     const binDir = this.config.binDir;
-    await fs.mkdir(binDir, { recursive: true });
+    await fs.mkdir(binDir, { recursive: true }).catch((err) => {
+      this.logger.warn(`Cannot create bin dir ${binDir}: ${err.message}`);
+    });
 
-    const platform = os.platform();
-    const arch = os.arch();
-    const ext = platform === "win32" ? ".exe" : "";
-    this._ytdlpPath = path.join(binDir, `yt-dlp${ext}`);
-    this._ffmpegPath = path.join(binDir, `ffmpeg${ext}`);
+    this.pythonCmd = await this.detectPython();
+    await this.resolveCookies(binDir);
+    await this.resolveFfmpeg(binDir);
+    this.invocation = await this.resolveYtdlp(binDir);
+    this.logger.log(
+      `yt-dlp ready via ${this.invocation.source} (${this.invocation.command} ${this.invocation.argsPrefix.join(" ")})`.trim(),
+    );
+  }
 
-    const urls = this.resolveUrls(platform, arch);
-
-    // yt-dlp
-    if (!fsSync.existsSync(this._ytdlpPath)) {
-      this.logger.log("Downloading yt-dlp…");
-      await this.downloadFile(urls.ytdlp, this._ytdlpPath);
-      if (platform !== "win32") await fs.chmod(this._ytdlpPath, 0o755);
-      this.logger.log("yt-dlp ready");
-    }
-
-    // ffmpeg — prefer system install
+  private async verify(command: string, argsPrefix: string[]): Promise<boolean> {
     try {
-      await execAsync("ffmpeg -version");
-      this._ffmpegPath = "ffmpeg";
-      this.logger.log("Using system ffmpeg");
+      const { stdout } = await execFileAsync(command, [...argsPrefix, "--version"], {
+        timeout: 20_000,
+        windowsHide: true,
+      });
+      return /^\d{4}\.\d{2}/.test(stdout.trim());
     } catch {
-      if (!fsSync.existsSync(this._ffmpegPath)) {
-        this.logger.log("Downloading ffmpeg…");
-        const zipPath = path.join(binDir, "ffmpeg.zip");
-        await this.downloadFile(urls.ffmpeg, zipPath);
-        await extract(zipPath, { dir: binDir });
-        await fs.unlink(zipPath).catch(() => undefined);
-        if (platform !== "win32") await fs.chmod(this._ffmpegPath, 0o755);
-        this.logger.log("ffmpeg ready");
-      }
+      return false;
     }
   }
 
-  private resolveUrls(platform: NodeJS.Platform, arch: string): { ytdlp: string; ffmpeg: string } {
+  private async detectPython(): Promise<string | null> {
+    for (const cmd of ["python3", "python"]) {
+      try {
+        const { stdout } = await execFileAsync(cmd, ["--version"], {
+          timeout: 10_000,
+          windowsHide: true,
+        });
+        if (/Python 3\.(9|1\d)/.test(stdout)) return cmd;
+      } catch {
+        // keep trying
+      }
+    }
+    return null;
+  }
+
+  private async resolveYtdlp(binDir: string): Promise<YtdlpInvocation> {
+    const failures: string[] = [];
+
+    // 1. Explicit override.
+    const override = this.config.ytdlpPath;
+    if (override) {
+      if (await this.verify(override, [])) {
+        return { command: override, argsPrefix: [], source: "env" };
+      }
+      failures.push(`YTDLP_PATH (${override}) did not run`);
+    }
+
+    // 2. System installation.
+    if (await this.verify("yt-dlp", [])) {
+      return { command: "yt-dlp", argsPrefix: [], source: "system" };
+    }
+
+    // 3. Previously downloaded managed binary.
+    const ext = os.platform() === "win32" ? ".exe" : "";
+    const managed = path.join(binDir, `yt-dlp${ext}`);
+    if (fsSync.existsSync(managed) && (await this.verify(managed, []))) {
+      return { command: managed, argsPrefix: [], source: "managed-binary" };
+    }
+
+    // 4. Python module (pip install yt-dlp).
+    if (this.pythonCmd && (await this.verify(this.pythonCmd, ["-m", "yt_dlp"]))) {
+      return { command: this.pythonCmd, argsPrefix: ["-m", "yt_dlp"], source: "python-module" };
+    }
+
+    // 5. Download the standalone binary for this OS/arch.
+    const url = this.standaloneUrl();
+    if (url) {
+      try {
+        this.logger.log(`Downloading yt-dlp standalone from ${url}…`);
+        await this.downloadFile(url, managed);
+        if (os.platform() !== "win32") await fs.chmod(managed, 0o755);
+        if (await this.verify(managed, [])) {
+          return { command: managed, argsPrefix: [], source: "managed-binary" };
+        }
+        failures.push("standalone binary downloaded but failed to run (musl/glibc mismatch?)");
+      } catch (err) {
+        failures.push(`standalone download failed: ${(err as Error).message}`);
+      }
+    }
+
+    // 6. Zipimport build through Python — works on any libc as long as
+    //    Python ≥3.9 exists (Alpine: apk add python3).
+    if (this.pythonCmd) {
+      const zipimport = path.join(binDir, "yt-dlp-zipimport");
+      try {
+        this.logger.log("Downloading yt-dlp zipimport build…");
+        await this.downloadFile(`${RELEASE_BASE}/yt-dlp`, zipimport);
+        if (await this.verify(this.pythonCmd, [zipimport])) {
+          return {
+            command: this.pythonCmd,
+            argsPrefix: [zipimport],
+            source: "managed-zipimport",
+          };
+        }
+        failures.push("zipimport build failed to run");
+      } catch (err) {
+        failures.push(`zipimport download failed: ${(err as Error).message}`);
+      }
+    } else {
+      failures.push("no Python ≥3.9 on PATH for the zipimport fallback");
+    }
+
+    throw new Error(
+      `No working yt-dlp found. Tried: env override, system PATH, managed binary, python module, fresh downloads. ` +
+        `Details: ${failures.join("; ") || "n/a"}. ` +
+        `Fix: install yt-dlp in the image (e.g. "pip install yt-dlp" or "apk add yt-dlp") or set YTDLP_PATH.`,
+    );
+  }
+
+  private standaloneUrl(): string | null {
+    const platform = os.platform();
+    const arch = os.arch();
     if (platform === "win32") {
-      return arch === "x64"
-        ? { ytdlp: BINARY_URLS.ytdlpWin64, ffmpeg: BINARY_URLS.ffmpegWin64 }
-        : { ytdlp: BINARY_URLS.ytdlpWin32, ffmpeg: BINARY_URLS.ffmpegWin32 };
+      return arch === "x64" ? `${RELEASE_BASE}/yt-dlp.exe` : `${RELEASE_BASE}/yt-dlp_x86.exe`;
     }
-    if (platform === "darwin") {
-      return { ytdlp: BINARY_URLS.ytdlpMacos, ffmpeg: BINARY_URLS.ffmpegMacos };
-    }
+    if (platform === "darwin") return `${RELEASE_BASE}/yt-dlp_macos`;
     if (platform === "linux") {
-      return { ytdlp: BINARY_URLS.ytdlpLinux, ffmpeg: BINARY_URLS.ffmpegLinux };
+      if (arch === "x64") return `${RELEASE_BASE}/yt-dlp_linux`;
+      if (arch === "arm64") return `${RELEASE_BASE}/yt-dlp_linux_aarch64`;
     }
-    throw new Error(`Unsupported platform: ${platform} ${arch}`);
+    return null;
+  }
+
+  private async resolveFfmpeg(binDir: string): Promise<void> {
+    // 1. Explicit override.
+    const override = this.config.ffmpegPathOverride;
+    if (override) {
+      this._ffmpegPath = override;
+      return;
+    }
+
+    // 2. System install.
+    try {
+      await execFileAsync("ffmpeg", ["-version"], { timeout: 10_000, windowsHide: true });
+      this._ffmpegPath = "ffmpeg";
+      this.logger.log("Using system ffmpeg");
+      return;
+    } catch {
+      // fall through
+    }
+
+    // 3. Managed download.
+    const ext = os.platform() === "win32" ? ".exe" : "";
+    const managed = path.join(binDir, `ffmpeg${ext}`);
+    if (fsSync.existsSync(managed)) {
+      this._ffmpegPath = managed;
+      return;
+    }
+    const url = FFMPEG_URLS[`${os.platform()}:${os.arch()}`];
+    if (!url) {
+      this.logger.warn(
+        `No ffmpeg build for ${os.platform()}/${os.arch()} — merging/conversion will fail. Install ffmpeg in the image.`,
+      );
+      return;
+    }
+    try {
+      this.logger.log("Downloading ffmpeg…");
+      const zipPath = path.join(binDir, "ffmpeg.zip");
+      await this.downloadFile(url, zipPath);
+      await extract(zipPath, { dir: binDir });
+      await fs.unlink(zipPath).catch(() => undefined);
+      if (os.platform() !== "win32") await fs.chmod(managed, 0o755).catch(() => undefined);
+      this._ffmpegPath = managed;
+      this.logger.log("ffmpeg ready");
+    } catch (err) {
+      this.logger.warn(`ffmpeg download failed: ${(err as Error).message}`);
+    }
+  }
+
+  /** Writes COOKIES_B64 to disk when set; otherwise uses COOKIES_FILE as-is. */
+  private async resolveCookies(binDir: string): Promise<void> {
+    const file = this.config.cookiesFile;
+    if (file && fsSync.existsSync(file)) {
+      this._cookiesPath = file;
+      return;
+    }
+    const b64 = this.config.cookiesB64;
+    if (b64) {
+      try {
+        const target = path.join(binDir, "cookies.txt");
+        await fs.writeFile(target, Buffer.from(b64, "base64"), { mode: 0o600 });
+        this._cookiesPath = target;
+        this.logger.log("Cookies loaded from COOKIES_B64");
+      } catch (err) {
+        this.logger.warn(`Failed to write cookies from COOKIES_B64: ${(err as Error).message}`);
+      }
+    }
   }
 
   private downloadFile(fileUrl: string, savePath: string): Promise<void> {
@@ -135,34 +387,36 @@ export class BinariesService implements OnModuleInit {
       const file = fsSync.createWriteStream(savePath);
       const cleanup = () => fsSync.existsSync(savePath) && fsSync.unlinkSync(savePath);
 
-      https
-        .get(fileUrl, (res) => {
-          if (res.statusCode !== 200) {
-            file.close();
-            cleanup();
-            reject(new Error(`Download failed with status ${res.statusCode}`));
-            return;
-          }
-          res.pipe(file);
-          res.on("error", (err) => {
-            file.close();
-            cleanup();
-            reject(err);
-          });
-          file.on("finish", () => {
-            file.close();
-            resolve();
-          });
-          file.on("error", (err) => {
-            cleanup();
-            reject(err);
-          });
-        })
-        .on("error", (err) => {
+      const req = https.get(fileUrl, (res) => {
+        if (res.statusCode !== 200) {
+          file.close();
+          cleanup();
+          reject(new Error(`Download failed with status ${res.statusCode}`));
+          return;
+        }
+        res.pipe(file);
+        res.on("error", (err) => {
           file.close();
           cleanup();
           reject(err);
         });
+        file.on("finish", () => {
+          file.close();
+          resolve();
+        });
+        file.on("error", (err) => {
+          cleanup();
+          reject(err);
+        });
+      });
+      req.setTimeout(120_000, () => {
+        req.destroy(new Error("Download timed out"));
+      });
+      req.on("error", (err) => {
+        file.close();
+        cleanup();
+        reject(err);
+      });
     });
   }
 }

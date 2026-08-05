@@ -59,9 +59,18 @@ const AUDIO_QUALITY_ARG: Record<AudioQuality, string> = {
   low: "7",
 };
 
+const INFO_CACHE_MAX = 500;
+
 @Injectable()
 export class YtdlpService {
   private readonly logger = new Logger(YtdlpService.name);
+
+  /**
+   * TTL cache for media info keyed by URL, storing promises so concurrent
+   * requests share one extraction. Extraction costs seconds of subprocess
+   * time; the paste → download flow alone hits it twice for the same URL.
+   */
+  private readonly infoCache = new Map<string, { promise: Promise<MediaInfo>; expires: number }>();
 
   constructor(
     private readonly binaries: BinariesService,
@@ -69,21 +78,43 @@ export class YtdlpService {
   ) {}
 
   private baseArgs(): string[] {
-    const args = ["--no-playlist", "--no-warnings", "--restrict-filenames"];
-    const cookies = this.config.cookiesFile;
+    const args = [
+      "--no-playlist",
+      "--no-warnings",
+      "--restrict-filenames",
+      // Fail fast on dead sockets and retry transient network errors instead
+      // of hanging — datacenter networks flake more than home connections.
+      "--socket-timeout",
+      "15",
+      "--retries",
+      "3",
+      "--fragment-retries",
+      "5",
+    ];
+    const cookies = this.binaries.cookiesPath;
     if (cookies && fsSync.existsSync(cookies)) {
       args.push("--cookies", cookies);
+    }
+    if (this.config.ytdlpProxy) {
+      args.push("--proxy", this.config.ytdlpProxy);
+    }
+    if (this.config.ytdlpForceIpv4) {
+      args.push("--force-ipv4");
     }
     if (this.binaries.ffmpegPath && this.binaries.ffmpegPath !== "ffmpeg") {
       args.push("--ffmpeg-location", this.binaries.ffmpegPath);
     }
+    // Operator-tuned extras last so they can override our defaults
+    // (e.g. --extractor-args "youtube:player_client=web_safari").
+    args.push(...this.config.ytdlpExtraArgs);
     return args;
   }
 
   private async run(args: string[], timeoutMs = 60_000): Promise<string> {
     await this.binaries.ensureReady();
+    const inv = this.binaries.ytdlp;
     try {
-      const { stdout } = await execFileAsync(this.binaries.ytdlpPath, args, {
+      const { stdout } = await execFileAsync(inv.command, [...inv.argsPrefix, ...args], {
         timeout: timeoutMs,
         maxBuffer: 64 * 1024 * 1024,
         windowsHide: true,
@@ -95,6 +126,26 @@ export class YtdlpService {
   }
 
   async getMediaInfo(url: string): Promise<MediaInfo> {
+    const ttl = this.config.mediaCacheTtlMs;
+    if (ttl <= 0) return this.extractInfo(url);
+
+    const now = Date.now();
+    const hit = this.infoCache.get(url);
+    if (hit && hit.expires > now) return hit.promise;
+
+    const promise = this.extractInfo(url);
+    // Never cache failures — transient platform errors must stay retryable.
+    promise.catch(() => this.infoCache.delete(url));
+
+    if (this.infoCache.size >= INFO_CACHE_MAX) {
+      const oldest = this.infoCache.keys().next().value;
+      if (oldest !== undefined) this.infoCache.delete(oldest);
+    }
+    this.infoCache.set(url, { promise, expires: now + ttl });
+    return promise;
+  }
+
+  private async extractInfo(url: string): Promise<MediaInfo> {
     const platform = detectPlatform(url);
     const stdout = await this.run([...this.baseArgs(), "--dump-json", "--no-download", url]);
     const raw = JSON.parse(stdout) as RawInfo;
@@ -153,10 +204,11 @@ export class YtdlpService {
     onProgress: (p: EngineProgress) => void;
   }): Promise<SpawnedDownload> {
     await this.binaries.ensureReady();
+    const inv = this.binaries.ytdlp;
     const args = this.buildDownloadArgs(input.url, input.request, input.outputPath);
     this.logger.debug(`yt-dlp ${args.join(" ")}`);
 
-    const child = spawn(this.binaries.ytdlpPath, args, { windowsHide: true });
+    const child = spawn(inv.command, [...inv.argsPrefix, ...args], { windowsHide: true });
 
     const done = new Promise<void>((resolve, reject) => {
       let stderrTail = "";
@@ -199,6 +251,10 @@ export class YtdlpService {
       "--progress-template",
       PROGRESS_TEMPLATE,
       "--force-overwrites",
+      // Parallel fragment fetching — the single biggest download speed win
+      // for HLS/DASH sources.
+      "--concurrent-fragments",
+      String(this.config.ytdlpConcurrentFragments),
       "-o",
       outputPath,
     ];
@@ -316,6 +372,8 @@ export function friendlyYtdlpError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   const lower = raw.toLowerCase();
 
+  if (lower.includes("not a bot") || lower.includes("sign in to confirm"))
+    return "The platform is blocking automated access from this server. Provide logged-in cookies (COOKIES_FILE / COOKIES_B64) or route through a residential proxy (YTDLP_PROXY).";
   if (lower.includes("unsupported url")) return "This URL is not supported.";
   if (lower.includes("video unavailable")) return "This video is unavailable or has been removed.";
   if (lower.includes("private video") || lower.includes("this video is private"))

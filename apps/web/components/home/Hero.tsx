@@ -33,14 +33,14 @@ export function Hero() {
 
           <FadeIn delay={0.3} y={16}>
             <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-muted sm:text-[17px]">
-              YouTube, TikTok, Instagram, X and Facebook. Pick a resolution or pull the
-              audio out on its own. Ten seconds, start to finish.
+              YouTube, TikTok, Instagram, X and Facebook. Pick a resolution or pull the audio out on
+              its own. Ten seconds, start to finish.
             </p>
           </FadeIn>
 
           {/* The box is the product. Everything above exists to point at it. */}
           <FadeIn delay={0.44} y={24} className="mt-9 w-full max-w-3xl sm:mt-11">
-            <div id="paste" className="scroll-mt-28 text-left">
+            <div className="scroll-mt-28 text-left">
               <UrlLauncher />
             </div>
           </FadeIn>
@@ -50,10 +50,7 @@ export function Hero() {
               {PLATFORMS.map((platform) => {
                 const meta = PLATFORM_META[platform];
                 return (
-                  <li
-                    key={platform}
-                    className="flex items-center gap-2 text-[13px] text-muted"
-                  >
+                  <li key={platform} className="flex items-center gap-2 text-[13px] text-muted">
                     <PlatformIcon platform={platform} className="size-4" />
                     {meta.name === "X / Twitter" ? "X" : meta.name}
                   </li>

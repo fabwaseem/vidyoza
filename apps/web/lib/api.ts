@@ -1,5 +1,8 @@
 import type {
   ApiError,
+  ChannelTab,
+  CollectionInfo,
+  CreateBatchRequest,
   CreateDownloadRequest,
   DownloadJob,
   JobEvent,
@@ -69,6 +72,39 @@ export function createDownload(body: CreateDownloadRequest): Promise<DownloadJob
 
 export function fetchJob(id: string): Promise<DownloadJob> {
   return request<DownloadJob>(`/downloads/${id}`);
+}
+
+export function fetchCollection(params: {
+  url: string;
+  tab?: ChannelTab | null;
+  offset?: number;
+  limit?: number;
+}): Promise<CollectionInfo> {
+  const query = new URLSearchParams({ url: params.url });
+  if (params.tab) query.set("tab", params.tab);
+  if (params.offset) query.set("offset", String(params.offset));
+  if (params.limit) query.set("limit", String(params.limit));
+  return request<CollectionInfo>(`/media/collection?${query}`);
+}
+
+/** Queues one job per URL. Returns the jobs in request order. */
+export function createBatch(body: CreateBatchRequest): Promise<DownloadJob[]> {
+  return request<DownloadJob[]>("/downloads/batch", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * Bulk status read for a set of jobs.
+ *
+ * Collections poll this rather than opening an SSE stream per row: browsers
+ * allow only a handful of concurrent connections per host, so a 40-video
+ * batch would starve itself on event streams alone.
+ */
+export function fetchJobs(ids: string[]): Promise<DownloadJob[]> {
+  if (ids.length === 0) return Promise.resolve([]);
+  return request<DownloadJob[]>(`/downloads?ids=${encodeURIComponent(ids.join(","))}`);
 }
 
 export function cancelJob(id: string): Promise<DownloadJob> {

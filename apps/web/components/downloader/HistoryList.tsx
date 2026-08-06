@@ -38,8 +38,8 @@ export function HistoryList() {
             </h1>
             <FadeIn delay={0.15}>
               <p className="mt-4 max-w-md text-[15px] leading-relaxed text-muted">
-                History is kept in this browser and nowhere else. The files themselves
-                expire two hours after each download finishes.
+                History is kept in this browser and nowhere else. The files themselves expire two
+                hours after each download finishes.
               </p>
             </FadeIn>
           </div>
@@ -79,7 +79,7 @@ export function HistoryList() {
                     Files you download will be listed here, newest first.
                   </p>
                 </div>
-                <RollLink href="/#paste" variant="ember" size="sm">
+                <RollLink href="/#downloader" variant="ember" size="sm">
                   Download something
                 </RollLink>
               </div>
@@ -87,8 +87,7 @@ export function HistoryList() {
           ) : (
             <ul className="border-t border-line">
               {items.map((item, i) => {
-                const expired =
-                  Date.now() - new Date(item.completedAt).getTime() > TWO_HOURS_MS;
+                const expired = Date.now() - new Date(item.completedAt).getTime() > TWO_HOURS_MS;
                 return (
                   <motion.li
                     key={item.id}
@@ -112,10 +111,7 @@ export function HistoryList() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[15px] font-medium text-fg">{item.title}</p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-muted">
-                        <PlatformIcon
-                          platform={item.platform as Platform}
-                          className="size-3.5"
-                        />
+                        <PlatformIcon platform={item.platform as Platform} className="size-3.5" />
                         <span>
                           {item.kind === "audio" ? "Audio" : "Video"}
                           {item.quality ? `, ${item.quality}` : ""}

@@ -9,12 +9,13 @@ import type {
   MediaKind,
   VideoQuality,
 } from "@vidyoza/shared";
-import { detectPlatform, isValidHttpUrl } from "@vidyoza/shared";
+import { detectChannelTab, detectPlatform, detectUrlKind, isValidHttpUrl } from "@vidyoza/shared";
 import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { CollectionWorkbench } from "@/components/downloader/CollectionWorkbench";
 import { MediaRail } from "@/components/downloader/MediaRail";
 import {
   INDICATOR_TRANSITION,
@@ -22,6 +23,7 @@ import {
   type ChipOption,
 } from "@/components/downloader/OptionChips";
 import { OutputSpec } from "@/components/downloader/OutputSpec";
+import { UrlForm } from "@/components/downloader/UrlForm";
 import {
   ErrorPanel,
   GatePanel,
@@ -42,6 +44,7 @@ import {
 import { useSession } from "@/lib/auth-client";
 import { downloadHref } from "@/lib/download-url";
 import { addToHistory } from "@/lib/history";
+import { autoSave } from "@/lib/save-file";
 import {
   savePendingDownload,
   takePendingDownload,
@@ -94,6 +97,7 @@ export function DownloadWorkbench() {
   const params = useSearchParams();
   const { data: session } = useSession();
   const sourceUrl = params.get("url") ?? "";
+  const urlKind = useMemo(() => (sourceUrl ? detectUrlKind(sourceUrl) : "video"), [sourceUrl]);
 
   const [phase, setPhase] = useState<Phase>("loading");
   const [info, setInfo] = useState<MediaInfo | null>(null);
@@ -130,9 +134,7 @@ export function DownloadWorkbench() {
       setPhase("ready");
       return media;
     } catch (err) {
-      setError(
-        err instanceof ApiRequestError ? err.message : "That link could not be read.",
-      );
+      setError(err instanceof ApiRequestError ? err.message : "That link could not be read.");
       setPhase("failed");
       return null;
     }
@@ -149,11 +151,13 @@ export function DownloadWorkbench() {
       setError("That site isn't supported. Try YouTube, TikTok, Instagram, X or Facebook.");
       return;
     }
+    // Collections render their own workbench; nothing to extract here.
+    if (urlKind !== "video") return;
     // A resumed download loads the media itself; don't race it.
     if (loadedUrl.current === sourceUrl) return;
     loadedUrl.current = sourceUrl;
     void loadInfo(sourceUrl);
-  }, [sourceUrl, loadInfo]);
+  }, [sourceUrl, loadInfo, urlKind]);
 
   /* ------------------------------------------------------------- events -- */
 
@@ -180,7 +184,9 @@ export function DownloadWorkbench() {
       setJob(event.job);
       setPhase("done");
       addToHistory(event.job);
-      toast.success("Your file is ready");
+      const href = fileUrl(event.job);
+      if (href) autoSave(event.job.id, href, event.job.filename);
+      toast.success("Saving your file");
     } else if (event.type === "error") {
       if (event.code === "CANCELLED") {
         setProgress(null);
@@ -303,6 +309,17 @@ export function DownloadWorkbench() {
     return <DeadEnd message={error} />;
   }
 
+  // A playlist or channel is a different job entirely — many videos, one set
+  // of options — so it gets its own workbench rather than a mode flag here.
+  if (urlKind !== "video") {
+    return (
+      <div className="shell">
+        <TopBar sourceUrl={sourceUrl} />
+        <CollectionWorkbench sourceUrl={sourceUrl} initialTab={detectChannelTab(sourceUrl)} />
+      </div>
+    );
+  }
+
   return (
     <div className="shell">
       <TopBar sourceUrl={sourceUrl} />
@@ -331,9 +348,7 @@ export function DownloadWorkbench() {
                     value={quality}
                     onChange={isVideo ? setVideoQuality : setAudioQuality}
                     options={
-                      isVideo
-                        ? videoChips(info.qualities.video)
-                        : audioChips(info.qualities.audio)
+                      isVideo ? videoChips(info.qualities.video) : audioChips(info.qualities.audio)
                     }
                   />
                   <OptionChips
@@ -382,11 +397,7 @@ export function DownloadWorkbench() {
             )}
 
             {phase === "failed" && (
-              <ErrorPanel
-                message={error}
-                onRetry={handleStart}
-                onEdit={() => setPhase("ready")}
-              />
+              <ErrorPanel message={error} onRetry={handleStart} onEdit={() => setPhase("ready")} />
             )}
 
             {phase === "loading" && (
@@ -403,26 +414,52 @@ export function DownloadWorkbench() {
 
 /* ------------------------------------------------------------------ bits -- */
 
+/**
+ * Go back, or start a different link without going back at all.
+ *
+ * The URL was read-only text here, which made changing it a two-step trip
+ * through the home page. It is the same paste control as the hero, just sized
+ * for a header — so the address bar of this page is also its input.
+ */
 function TopBar({ sourceUrl }: { sourceUrl: string }) {
+  const router = useRouter();
+  const [leaving, setLeaving] = useState(false);
+
+  const goBack = () => {
+    // A pasted or shared link has no history to return to; home is the
+    // sensible floor rather than leaving the button dead.
+    if (typeof window !== "undefined" && window.history.length > 1) router.back();
+    else router.push("/#downloader");
+  };
+
   return (
-    <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-3 sm:mb-10">
-      <Link
-        href="/#paste"
+    <div className="mb-8 flex items-center gap-3 sm:mb-10">
+      <button
+        type="button"
+        onClick={goBack}
+        aria-label="Go back"
         className={cn(
-          "group inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-line px-4",
-          "text-[14px] font-medium text-muted",
+          "grid size-11 shrink-0 place-items-center rounded-full border border-line text-muted",
           "transition-[color,border-color,transform] duration-300 ease-[var(--ease-out-quint)]",
           "hover:-translate-x-0.5 hover:border-fg/30 hover:text-fg",
         )}
       >
-        <ArrowLeft size={15} weight="bold" />
-        New link
-      </Link>
-      {sourceUrl && (
-        <p className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted/80">
-          {sourceUrl}
-        </p>
-      )}
+        <ArrowLeft size={16} weight="bold" />
+      </button>
+
+      <UrlForm
+        compact
+        className="min-w-0 flex-1"
+        initialUrl={sourceUrl}
+        presetUrl={sourceUrl}
+        loading={leaving}
+        loadingLabel="Opening"
+        onSubmit={(url) => {
+          if (url === sourceUrl) return;
+          setLeaving(true);
+          router.push(downloadHref(url));
+        }}
+      />
     </div>
   );
 }
@@ -440,7 +477,7 @@ function DeadEnd({ message, inline }: { message: string | null; inline?: boolean
           {message ?? "The media could not be read."}
         </p>
         <Link
-          href="/#paste"
+          href="/#downloader"
           className={cn(
             "mt-7 inline-flex h-14 items-center gap-2.5 rounded-full bg-accent px-7",
             "text-[15px] font-semibold text-accent-fg shadow-[var(--shadow-md)]",

@@ -19,7 +19,7 @@ export default function NotFound() {
           </p>
 
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-            <RollLink href="/#paste" variant="ember">
+            <RollLink href="/#downloader" variant="ember">
               Back to the box
             </RollLink>
             <RollLink href="/downloads" variant="paper">

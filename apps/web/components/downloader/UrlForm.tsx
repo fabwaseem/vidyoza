@@ -14,6 +14,8 @@ type UrlFormProps = {
   initialUrl?: string;
   /** Externally fill the field (e.g. when resuming a download after sign-in). */
   presetUrl?: string;
+  /** Same control, sized to sit in a page header rather than carry a hero. */
+  compact?: boolean;
   className?: string;
 };
 
@@ -23,6 +25,7 @@ export function UrlForm({
   loadingLabel = "Reading media",
   initialUrl = "",
   presetUrl,
+  compact = false,
   className,
 }: UrlFormProps) {
   const [url, setUrl] = useState(initialUrl);
@@ -71,16 +74,22 @@ export function UrlForm({
     <form onSubmit={handleSubmit} noValidate className={cn("w-full", className)}>
       <div
         className={cn(
-          "glass flex flex-col gap-2 rounded-[28px] p-2.5 text-left sm:flex-row sm:items-center sm:rounded-full sm:p-3",
+          "glass flex flex-col gap-2 text-left sm:flex-row sm:items-center sm:rounded-full",
+          compact
+            ? "rounded-full p-1.5 sm:p-1.5"
+            : "rounded-[28px] p-2.5 sm:p-3",
           "transition-[box-shadow,outline-color,transform] duration-300 ease-[var(--ease-out-quint)]",
           error
             ? "outline outline-2 outline-danger/50"
-            : "outline outline-2 outline-transparent focus-within:-translate-y-0.5 focus-within:outline-accent/40",
+            : cn(
+                "outline outline-2 outline-transparent focus-within:outline-accent/40",
+                !compact && "focus-within:-translate-y-0.5",
+              ),
         )}
       >
-        <div className="flex flex-1 items-center gap-3 pl-4 pr-1">
+        <div className={cn("flex flex-1 items-center gap-3 pr-1", compact ? "pl-3.5" : "pl-4")}>
           <LinkSimple
-            size={22}
+            size={compact ? 17 : 22}
             weight="bold"
             className={cn(
               "shrink-0 transition-colors duration-300",
@@ -103,10 +112,15 @@ export function UrlForm({
               setUrl(e.target.value);
               if (error) setError(null);
             }}
-            className="h-14 w-full min-w-0 bg-transparent text-base text-fg outline-none placeholder:text-muted/70 sm:h-16 sm:text-[17px]"
+            className={cn(
+              "w-full min-w-0 bg-transparent text-fg outline-none placeholder:text-muted/70",
+              compact
+                ? "h-10 font-mono text-[13px] sm:text-[13px]"
+                : "h-14 text-base sm:h-16 sm:text-[17px]",
+            )}
           />
 
-          {!url && (
+          {!url && !compact && (
             <button
               type="button"
               onClick={handlePasteFromClipboard}
@@ -120,12 +134,16 @@ export function UrlForm({
 
         <RollButton
           type="submit"
-          size="lg"
+          size={compact ? "sm" : "lg"}
           disabled={loading}
-          className="w-full justify-between sm:w-auto"
+          className={cn("justify-between", compact ? "shrink-0" : "w-full sm:w-auto")}
           icon={
             loading ? (
-              <CircleNotch size={17} weight="bold" className="animate-spin text-accent" />
+              <CircleNotch
+                size={compact ? 13 : 17}
+                weight="bold"
+                className="animate-spin text-accent"
+              />
             ) : undefined
           }
         >

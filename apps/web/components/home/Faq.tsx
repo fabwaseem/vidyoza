@@ -39,19 +39,15 @@ const FAQS = [
 
 export function Faq() {
   return (
-    <section
-      id="faq"
-      className="scroll-mt-24 pt-20 pb-20 sm:pt-28 sm:pb-24 lg:pt-36 lg:pb-32"
-    >
+    <section id="faq" className="scroll-mt-24 pt-20 pb-20 sm:pt-28 sm:pb-24 lg:pt-36 lg:pb-32">
       <div className="shell grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-16">
         <div className="lg:col-span-4">
           <div className="lg:sticky lg:top-28">
             <SectionBadge number={4} label="Good to know" />
             <h2 className="display mt-6 max-w-[12ch] text-[clamp(1.75rem,6vw,3.4rem)] text-fg sm:mt-8 sm:text-[clamp(2.25rem,4.4vw,3.4rem)]">
-              <AnimatedText text="Questions," />{" "}
-              <AnimatedText text="answered." delay={0.08} />
+              <AnimatedText text="Questions," /> <AnimatedText text="answered." delay={0.08} />
             </h2>
-            <RollAnchor href="#paste" variant="paper" size="sm" className="mt-8">
+            <RollAnchor href="#downloader" variant="paper" size="sm" className="mt-8">
               Back to the box
             </RollAnchor>
           </div>
@@ -68,9 +64,7 @@ export function Faq() {
               className="border-b border-line py-6"
             >
               <dt className="text-[15px] font-medium text-fg">{faq.q}</dt>
-              <dd className="mt-2 max-w-sm text-[14px] leading-relaxed text-muted">
-                {faq.a}
-              </dd>
+              <dd className="mt-2 max-w-sm text-[14px] leading-relaxed text-muted">{faq.a}</dd>
             </motion.div>
           ))}
         </dl>

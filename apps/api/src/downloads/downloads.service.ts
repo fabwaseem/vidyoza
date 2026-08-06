@@ -11,6 +11,7 @@ import { CancelledError, YtdlpService } from "../engine/ytdlp.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type { ValidatedKey } from "../auth/api-key.service";
 import type { SessionUser } from "../auth/auth-session.service";
+import { CreateBatchDto } from "./dto/create-batch.dto";
 import { CreateDownloadDto } from "./dto/create-download.dto";
 import { JobEventsService } from "./job-events.service";
 import { JobQueue } from "./job-queue";
@@ -114,12 +115,91 @@ export class DownloadsService {
     return this.toJob(record);
   }
 
+  /**
+   * Queues one job per URL.
+   *
+   * Deliberately skips `create`'s pre-flight duration probe: that costs one
+   * extraction per URL, which would turn a 50-video request into a two-minute
+   * hang before the first byte moves. Every job re-checks duration in
+   * `runJob` before downloading, so the limit is still enforced — it just
+   * surfaces per row instead of rejecting the whole batch. Clients list
+   * durations up front and can warn before submitting.
+   */
+  async createBatch(dto: CreateBatchDto, principal: Principal = {}): Promise<DownloadJob[]> {
+    // De-duplicate while preserving order: playlists repeat videos more often
+    // than you would expect, and paying twice for one file helps nobody.
+    const urls = [...new Set(dto.urls.map((u) => u.trim()).filter(Boolean))];
+
+    const unsupported = urls.find((u) => !detectPlatform(u));
+    if (unsupported) {
+      throw new ApiException(
+        ErrorCode.UNSUPPORTED_PLATFORM,
+        `Unsupported URL in batch: ${unsupported}`,
+      );
+    }
+
+    const headroom = MAX_PENDING_JOBS - this.queue.size;
+    if (urls.length > headroom) {
+      throw new ApiException(
+        ErrorCode.QUEUE_FULL,
+        headroom > 0
+          ? `Only ${headroom} more download${headroom === 1 ? "" : "s"} can be queued right now — you asked for ${urls.length}. Try a smaller selection.`
+          : "The download queue is full right now. Please try again in a minute.",
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+
+    const jobs: DownloadJob[] = [];
+    for (const url of urls) {
+      const item: CreateDownloadDto = {
+        url,
+        kind: dto.kind,
+        quality: dto.quality,
+        format: dto.format,
+        embedThumbnail: dto.kind === "audio" ? (dto.embedThumbnail ?? true) : undefined,
+      };
+
+      const record = await this.prisma.download.create({
+        data: {
+          url,
+          platform: detectPlatform(url)!,
+          kind: dto.kind,
+          status: "QUEUED",
+          quality: dto.quality ?? (dto.kind === "video" ? "highest" : "best"),
+          format: dto.format ?? (dto.kind === "video" ? "mp4" : "mp3"),
+          apiKeyId: principal.apiKey?.id ?? null,
+          userId: principal.user?.id ?? null,
+        },
+      });
+
+      this.events.emit(record.id, { type: "status", status: "QUEUED" });
+      this.queue.enqueue(record.id, () => this.runJob(record.id, item, principal));
+      jobs.push(this.toJob(record));
+    }
+
+    this.logger.log(`Batch queued: ${jobs.length} job(s)`);
+    return jobs;
+  }
+
   async get(id: string): Promise<DownloadJob> {
     const record = await this.prisma.download.findUnique({ where: { id } });
     if (!record) {
       throw new ApiException(ErrorCode.JOB_NOT_FOUND, "Download not found", HttpStatus.NOT_FOUND);
     }
     return this.toJob(record);
+  }
+
+  /** Bulk status read, in the order asked. Unknown ids are simply absent. */
+  async getMany(ids: string[]): Promise<DownloadJob[]> {
+    const wanted = [...new Set(ids)].slice(0, 100);
+    if (wanted.length === 0) return [];
+
+    const records = await this.prisma.download.findMany({ where: { id: { in: wanted } } });
+    const byId = new Map(records.map((r) => [r.id, r]));
+    return wanted.flatMap((id) => {
+      const record = byId.get(id);
+      return record ? [this.toJob(record)] : [];
+    });
   }
 
   async cancel(id: string): Promise<DownloadJob> {

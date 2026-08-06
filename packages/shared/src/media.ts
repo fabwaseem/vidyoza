@@ -1,4 +1,4 @@
-import type { Platform } from "./platforms";
+import type { ChannelTab, Platform } from "./platforms";
 
 /** Media kinds a job can produce. */
 export type MediaKind = "video" | "audio";
@@ -94,4 +94,58 @@ export interface PlaylistInfo {
   url: string;
   entryCount: number;
   entries: PlaylistEntry[];
+}
+
+/* ------------------------------------------------------------ collections -- */
+
+/** One listed video inside a playlist or channel. */
+export interface CollectionEntry {
+  id: string;
+  title: string;
+  url: string;
+  thumbnail: string | null;
+  durationSeconds: number | null;
+  viewCount: number | null;
+  isLive: boolean;
+  /** Private, deleted or members-only — listed, but not downloadable. */
+  unavailable: boolean;
+}
+
+/**
+ * A page of a playlist or channel.
+ *
+ * Entries come from a flat listing: one extraction for the whole page rather
+ * than one per video, which is the difference between two seconds and two
+ * minutes on a 100-video channel. Per-video details are resolved lazily, when
+ * a download actually starts.
+ */
+export interface CollectionInfo {
+  kind: "playlist" | "channel";
+  id: string;
+  title: string;
+  /** The normalized URL this page was listed from (channels include the tab). */
+  url: string;
+  /** The URL the visitor supplied, kept for links back out. */
+  sourceUrl: string;
+  uploader: string | null;
+  uploaderUrl: string | null;
+  thumbnail: string | null;
+  followerCount: number | null;
+  /** Total entries when the platform reports it, else null. */
+  totalCount: number | null;
+  tab: ChannelTab | null;
+  entries: CollectionEntry[];
+  /** 1-based index of the first entry in this page. */
+  offset: number;
+  limit: number;
+  hasMore: boolean;
+}
+
+/** Body of POST /v2/downloads/batch. */
+export interface CreateBatchRequest {
+  urls: string[];
+  kind: MediaKind;
+  quality?: VideoQuality | AudioQuality;
+  format?: VideoFormat | AudioFormat;
+  embedThumbnail?: boolean;
 }

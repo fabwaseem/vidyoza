@@ -1,6 +1,7 @@
-import { Controller, Get, HttpStatus, Query } from "@nestjs/common";
+import { Controller, Get, HttpStatus, ParseIntPipe, Query } from "@nestjs/common";
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
+import { CHANNEL_TABS } from "@vidyoza/shared";
 import { MediaService } from "./media.service";
 
 @ApiTags("Media")
@@ -16,6 +17,24 @@ export class MediaController {
   @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: "Invalid or unsupported URL" })
   getInfo(@Query("url") url: string) {
     return this.media.getInfo(url);
+  }
+
+  @Get("collection")
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({
+    summary: "List one page of a playlist or channel (flat, no per-video extraction)",
+  })
+  @ApiQuery({ name: "url", required: true })
+  @ApiQuery({ name: "tab", required: false, enum: CHANNEL_TABS, description: "Channels only" })
+  @ApiQuery({ name: "offset", required: false, description: "1-based index of the first entry" })
+  @ApiQuery({ name: "limit", required: false, description: "Page size (max 100)" })
+  getCollection(
+    @Query("url") url: string,
+    @Query("tab") tab?: string,
+    @Query("offset", new ParseIntPipe({ optional: true })) offset?: number,
+    @Query("limit", new ParseIntPipe({ optional: true })) limit?: number,
+  ) {
+    return this.media.getCollection({ url, tab, offset, limit });
   }
 
   @Get("playlist")

@@ -8,16 +8,25 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
   Sse,
 } from "@nestjs/common";
-import { ApiOperation, ApiParam, ApiResponse, ApiSecurity, ApiTags } from "@nestjs/swagger";
+import {
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  ApiResponse,
+  ApiSecurity,
+  ApiTags,
+} from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import type { JobEvent } from "@vidyoza/shared";
 import { Observable, endWith, ignoreElements, interval, map, merge, takeUntil } from "rxjs";
 import type { AuthedRequest } from "../auth/api-key.guard";
 import { AuthSessionService } from "../auth/auth-session.service";
 import { DownloadsService } from "./downloads.service";
+import { CreateBatchDto } from "./dto/create-batch.dto";
 import { CreateDownloadDto } from "./dto/create-download.dto";
 
 interface SseMessage {
@@ -43,6 +52,33 @@ export class DownloadsController {
   async create(@Body() dto: CreateDownloadDto, @Req() req: AuthedRequest) {
     const user = await this.sessions.getUser(req);
     return this.downloads.create(dto, { apiKey: req.apiKey, user });
+  }
+
+  @Post("batch")
+  @ApiSecurity("api-key")
+  @HttpCode(HttpStatus.ACCEPTED)
+  @Throttle({ default: { limit: 4, ttl: 60_000 } })
+  @ApiOperation({
+    summary: "Queue one job per URL (playlist or channel selection)",
+    description:
+      "Returns the created jobs in request order. Track each through its own /events stream.",
+  })
+  @ApiResponse({ status: 202, description: "Jobs accepted and queued" })
+  @ApiResponse({ status: 503, description: "Not enough queue capacity" })
+  async createBatch(@Body() dto: CreateBatchDto, @Req() req: AuthedRequest) {
+    const user = await this.sessions.getUser(req);
+    return this.downloads.createBatch(dto, { apiKey: req.apiKey, user });
+  }
+
+  @Get()
+  @ApiOperation({
+    summary: "Get many jobs at once",
+    description:
+      "Comma-separated ids. Batch downloads poll this instead of opening one SSE stream per job — browsers cap concurrent connections per host, so a 50-item batch would stall on its own event streams.",
+  })
+  @ApiQuery({ name: "ids", required: true, description: "Comma-separated job ids (max 100)" })
+  getMany(@Query("ids") ids: string) {
+    return this.downloads.getMany((ids ?? "").split(",").map((s) => s.trim()).filter(Boolean));
   }
 
   @Get(":id")

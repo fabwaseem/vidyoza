@@ -2,6 +2,9 @@ import { Injectable, Logger } from "@nestjs/common";
 import type {
   AudioFormat,
   AudioQuality,
+  ChannelTab,
+  CollectionEntry,
+  CollectionInfo,
   CreateDownloadRequest,
   MediaInfo,
   PlaylistInfo,
@@ -55,6 +58,83 @@ interface RawInfo {
   formats?: Array<{ height?: number; vcodec?: string; acodec?: string }>;
   subtitles?: Record<string, Array<{ name?: string }>>;
   automatic_captions?: Record<string, Array<{ name?: string }>>;
+}
+
+interface RawThumb {
+  url?: string;
+  width?: number;
+  height?: number;
+  preference?: number;
+}
+
+/** Flat-playlist entry — a listing row, not a full extraction. */
+interface RawEntry {
+  id?: string;
+  title?: string;
+  url?: string;
+  duration?: number;
+  view_count?: number;
+  thumbnails?: RawThumb[];
+  live_status?: string;
+  availability?: string;
+  channel?: string;
+  uploader?: string;
+  ie_key?: string;
+}
+
+interface RawCollection {
+  id?: string;
+  title?: string;
+  channel?: string;
+  uploader?: string;
+  channel_url?: string;
+  uploader_url?: string;
+  channel_follower_count?: number;
+  playlist_count?: number;
+  thumbnails?: RawThumb[];
+  entries?: RawEntry[];
+}
+
+/** Largest thumbnail available; flat listings order them small to large. */
+function bestThumbnail(thumbs: RawThumb[] | undefined): string | null {
+  if (!thumbs?.length) return null;
+  let best: RawThumb | null = null;
+  for (const t of thumbs) {
+    if (!t?.url) continue;
+    if (!best || (t.width ?? 0) >= (best.width ?? 0)) best = t;
+  }
+  return best?.url ?? null;
+}
+
+/**
+ * Titles like "[Private video]" are how YouTube reports entries it will not
+ * serve. They stay in the list — a gap in a numbered playlist is more
+ * confusing than a row that says why it cannot be downloaded.
+ */
+const UNAVAILABLE_TITLE = /^\[(private|deleted|unavailable)\s+video\]$/i;
+
+function normalizeEntry(entry: RawEntry, parent: RawCollection): CollectionEntry {
+  const id = entry.id ?? "";
+  const title = entry.title?.trim() || "Untitled";
+  const live = entry.live_status;
+  const unavailable =
+    UNAVAILABLE_TITLE.test(title) ||
+    (entry.availability != null &&
+      entry.availability !== "public" &&
+      entry.availability !== "unlisted");
+
+  return {
+    id,
+    title,
+    url: entry.url ?? (id ? `https://www.youtube.com/watch?v=${id}` : ""),
+    thumbnail:
+      bestThumbnail(entry.thumbnails) ??
+      (id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null),
+    durationSeconds: typeof entry.duration === "number" ? entry.duration : null,
+    viewCount: typeof entry.view_count === "number" ? entry.view_count : null,
+    isLive: live === "is_live" || live === "is_upcoming",
+    unavailable,
+  };
 }
 
 const AUDIO_QUALITY_ARG: Record<AudioQuality, string> = {
@@ -160,6 +240,65 @@ export class YtdlpService {
     const stdout = await this.run([...this.baseArgs(), "--dump-json", "--no-download", url]);
     const raw = JSON.parse(stdout) as RawInfo;
     return this.normalizeInfo(raw, url, platform ?? "youtube");
+  }
+
+  /**
+   * Lists one page of a playlist or channel.
+   *
+   * `--flat-playlist` is the whole trick: yt-dlp returns the listing straight
+   * from the tab's paging API, so 100 entries cost one process and ~2s instead
+   * of 100 extractions. It still carries title, duration, view count and
+   * thumbnails — everything the listing UI shows. Formats are resolved later,
+   * per video, only for the ones actually downloaded.
+   */
+  async getCollectionInfo(input: {
+    /** Already normalized: channels must name a tab. */
+    url: string;
+    sourceUrl: string;
+    kind: "playlist" | "channel";
+    tab: ChannelTab | null;
+    offset: number;
+    limit: number;
+  }): Promise<CollectionInfo> {
+    const { url, sourceUrl, kind, tab, offset, limit } = input;
+    // Ask for one extra entry: if it comes back there is another page, which
+    // saves a second request just to discover the list is exhausted.
+    const end = offset + limit;
+    const stdout = await this.run(
+      [
+        ...this.baseArgs({ playlist: true }),
+        "--dump-single-json",
+        "--flat-playlist",
+        "--no-download",
+        "--playlist-items",
+        `${offset}:${end}`,
+        url,
+      ],
+      180_000,
+    );
+
+    const raw = JSON.parse(stdout) as RawCollection;
+    const all = raw.entries ?? [];
+    const hasMore = all.length > limit;
+    const page = hasMore ? all.slice(0, limit) : all;
+
+    return {
+      kind,
+      id: raw.id ?? "",
+      title: raw.title ?? (kind === "channel" ? "Channel" : "Playlist"),
+      url,
+      sourceUrl,
+      uploader: raw.channel ?? raw.uploader ?? null,
+      uploaderUrl: raw.channel_url ?? raw.uploader_url ?? null,
+      thumbnail: bestThumbnail(raw.thumbnails) ?? null,
+      followerCount: raw.channel_follower_count ?? null,
+      totalCount: raw.playlist_count ?? null,
+      tab,
+      offset,
+      limit,
+      hasMore,
+      entries: page.map((e) => normalizeEntry(e, raw)),
+    };
   }
 
   async getPlaylistInfo(url: string, limit = 100): Promise<PlaylistInfo> {

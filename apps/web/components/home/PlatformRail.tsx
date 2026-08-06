@@ -50,7 +50,7 @@ export function PlatformRail() {
               >
                 {/* data-platform retints --accent beneath it; see globals.css. */}
                 <a
-                  href="#paste"
+                  href="#downloader"
                   data-platform={platform}
                   className={cn(
                     "group relative flex h-full flex-col justify-between overflow-hidden rounded-3xl p-6 transition-colors duration-300",
@@ -71,12 +71,7 @@ export function PlatformRail() {
                   <PlatformIcon platform={platform} className="size-6 text-accent" />
 
                   <div className="relative mt-16">
-                    <h3
-                      className={cn(
-                        "display-sm",
-                        lead ? "text-3xl sm:text-4xl" : "text-xl",
-                      )}
-                    >
+                    <h3 className={cn("display-sm", lead ? "text-3xl sm:text-4xl" : "text-xl")}>
                       {name}
                     </h3>
                     <p

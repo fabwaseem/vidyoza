@@ -1,0 +1,19 @@
+# Railway deploy config for the API service.
+#
+# Kept in the repo rather than the dashboard so the build that ships is the one
+# described next to the code. Config defined here wins over dashboard settings.
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+# The API bundles @vidyoza/shared and is containerised from the repo root, so a
+# change to any of these three should produce a new image.
+watchPatterns = ["apps/api/**", "packages/shared/**", "Dockerfile"]
+
+[deploy]
+# Migrations run before the server accepts traffic, so a cold start on a fresh
+# database is a normal boot rather than a crash loop.
+healthcheckPath = "/v2/health"
+healthcheckTimeout = 300
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3

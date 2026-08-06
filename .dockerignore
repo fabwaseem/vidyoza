@@ -1,0 +1,20 @@
+# Keep the build context small and free of host-specific artifacts. Anything
+# generated (dist, node_modules) is rebuilt inside the image; anything
+# host-specific (bin, downloads, .env) must never leak into it.
+node_modules
+**/node_modules
+dist
+**/dist
+.next
+**/.next
+apps/api/bin
+apps/api/downloads
+**/*.tsbuildinfo
+.git
+.github
+.claude
+**/.env
+**/.env.*
+!**/.env.example
+npm-debug.log*
+.DS_Store

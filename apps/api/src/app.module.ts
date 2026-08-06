@@ -12,6 +12,7 @@ import { AppConfigModule } from "./config/config.module";
 import { AppConfigService } from "./config/app-config.service";
 import { DownloadsModule } from "./downloads/downloads.module";
 import { EngineModule } from "./engine/engine.module";
+import { StorageModule } from "./storage/storage.module";
 import { FilesModule } from "./files/files.module";
 import { HealthModule } from "./health/health.module";
 import { MediaModule } from "./media/media.module";
@@ -22,6 +23,7 @@ import { PrismaModule } from "./prisma/prisma.module";
     AppConfigModule,
     PrismaModule,
     EngineModule,
+    StorageModule,
     AuthModule,
     ScheduleModule.forRoot(),
     ThrottlerModule.forRootAsync({

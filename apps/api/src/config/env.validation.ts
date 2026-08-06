@@ -43,7 +43,24 @@ export const envSchema = z.object({
   MAX_DURATION_SECONDS: z.coerce.number().int().positive().default(3600),
   /** Duration cap for signed-in users — higher, but still bounded. */
   AUTH_MAX_DURATION_SECONDS: z.coerce.number().int().positive().default(14400),
-  FILE_TTL_MINUTES: z.coerce.number().int().positive().default(120),
+  FILE_TTL_MINUTES: z.coerce.number().int().positive().default(4320),
+  /**
+   * Where finished files live. "local" keeps them on the container's disk
+   * (fine for development, lost on every redeploy); "r2" offloads them to an
+   * S3-compatible bucket and serves them by presigned URL.
+   */
+  STORAGE_DRIVER: z.enum(["local", "r2"]).default("local"),
+  R2_ACCOUNT_ID: z.string().optional().default(""),
+  /** Overrides the derived https://<account>.r2.cloudflarestorage.com endpoint. */
+  R2_ENDPOINT: z.string().optional().default(""),
+  R2_ACCESS_KEY_ID: z.string().optional().default(""),
+  R2_SECRET_ACCESS_KEY: z.string().optional().default(""),
+  R2_BUCKET: z.string().optional().default("vidyoza-downloads"),
+  /**
+   * Lifetime of a download link. Long enough to survive a paused download and
+   * a resume attempt, short enough that a leaked URL stops working.
+   */
+  SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(604800).default(21600),
   MEDIA_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).default(300),
   DOWNLOADS_DIR: z.string().optional().default(""),
   BIN_DIR: z.string().optional().default(""),

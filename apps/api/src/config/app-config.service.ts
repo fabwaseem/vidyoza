@@ -98,6 +98,35 @@ export class AppConfigService {
     return this.config.get("FILE_TTL_MINUTES", { infer: true });
   }
 
+  get storageDriver(): "local" | "r2" {
+    return this.config.get("STORAGE_DRIVER", { infer: true });
+  }
+
+  get r2(): {
+    accountId: string;
+    endpoint: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+    bucket: string;
+  } {
+    return {
+      accountId: this.config.get("R2_ACCOUNT_ID", { infer: true }),
+      endpoint: this.config.get("R2_ENDPOINT", { infer: true }),
+      accessKeyId: this.config.get("R2_ACCESS_KEY_ID", { infer: true }),
+      secretAccessKey: this.config.get("R2_SECRET_ACCESS_KEY", { infer: true }),
+      bucket: this.config.get("R2_BUCKET", { infer: true }),
+    };
+  }
+
+  get signedUrlTtlSeconds(): number {
+    return this.config.get("SIGNED_URL_TTL_SECONDS", { infer: true });
+  }
+
+  /** FILE_TTL_MINUTES expressed in whole days, for the bucket lifecycle rule. */
+  get fileRetentionDays(): number {
+    return Math.max(1, Math.ceil(this.fileTtlMinutes / (60 * 24)));
+  }
+
   get mediaCacheTtlMs(): number {
     return this.config.get("MEDIA_CACHE_TTL_SECONDS", { infer: true }) * 1000;
   }

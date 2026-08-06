@@ -6,7 +6,7 @@ import * as fs from "fs/promises";
 import { join } from "path";
 import { AppConfigService } from "../config/app-config.service";
 import { ApiException, ErrorCode } from "../common/errors";
-import { sanitizeFilename } from "../common/utils/filename";
+import { contentTypeFor, sanitizeFilename } from "../common/utils/filename";
 import { ExtractionService } from "../engine/extraction.service";
 import { CancelledError } from "../engine/ytdlp.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -16,6 +16,7 @@ import { CreateBatchDto } from "./dto/create-batch.dto";
 import { CreateDownloadDto } from "./dto/create-download.dto";
 import { JobEventsService } from "./job-events.service";
 import { JobQueue } from "./job-queue";
+import { StorageService } from "../storage/storage.service";
 
 const MAX_PENDING_JOBS = 50;
 
@@ -35,6 +36,7 @@ export class DownloadsService {
     private readonly queue: JobQueue,
     private readonly events: JobEventsService,
     private readonly config: AppConfigService,
+    private readonly storage: StorageService,
   ) {}
 
   /** The duration cap for a request: API key > signed-in user > anonymous. */
@@ -334,12 +336,19 @@ export class DownloadsService {
         return;
       }
 
-      const stat = await fs.stat(join(this.config.downloadsDir, finalFilename));
+      const localPath = join(this.config.downloadsDir, finalFilename);
+      const stat = await fs.stat(localPath);
       const expiresAt = new Date(Date.now() + this.config.fileTtlMinutes * 60 * 1000);
+
+      // Offload before marking COMPLETED: a link is only worth handing out once
+      // the bytes are somewhere that outlives this container. An upload that
+      // fails leaves the local copy in place, and FilesService still serves it.
+      const storageKey = await this.offload(jobId, localPath, finalFilename);
 
       const record = await this.update(jobId, {
         status: "COMPLETED",
         filename: finalFilename,
+        storageKey,
         fileSizeBytes: BigInt(stat.size),
         progress: 100,
         completedAt: new Date(),
@@ -361,6 +370,34 @@ export class DownloadsService {
       const message = error instanceof Error ? error.message : "Download failed.";
       this.logger.warn(`Job ${jobId} failed: ${message}`);
       await fail(message);
+    }
+  }
+
+  /**
+   * Moves a finished file into object storage.
+   *
+   * Returns the object key, or null when the file stays on disk — either
+   * because no bucket is configured or because the upload failed. Failure is
+   * deliberately not fatal: the user's download is already on this machine and
+   * still servable, so a storage outage should cost durability, not the job.
+   */
+  private async offload(
+    jobId: string,
+    localPath: string,
+    filename: string,
+  ): Promise<string | null> {
+    if (!this.storage.remote) return null;
+    try {
+      await this.storage.upload(localPath, filename, contentTypeFor(filename));
+      await this.storage.discardLocal(localPath);
+      return filename;
+    } catch (error) {
+      this.logger.warn(
+        `Job ${jobId}: upload to storage failed, serving from local disk instead: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return null;
     }
   }
 

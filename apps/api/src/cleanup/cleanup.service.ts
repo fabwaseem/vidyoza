@@ -4,6 +4,7 @@ import * as fs from "fs/promises";
 import { join } from "path";
 import { AppConfigService } from "../config/app-config.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { StorageService } from "../storage/storage.service";
 
 /**
  * Housekeeping: expires finished downloads past their TTL, removes their
@@ -16,6 +17,7 @@ export class CleanupService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
+    private readonly storage: StorageService,
   ) {}
 
   @Cron(CronExpression.EVERY_10_MINUTES)
@@ -33,6 +35,13 @@ export class CleanupService {
     if (expired.length === 0) return;
 
     for (const record of expired) {
+      // The bucket lifecycle rule expires objects on its own; deleting here as
+      // well means space is reclaimed the moment the TTL lands rather than at
+      // the next lifecycle pass, and it keeps behaviour identical whether or
+      // not the rule could be applied.
+      if (record.storageKey) {
+        await this.storage.delete(record.storageKey).catch(() => undefined);
+      }
       if (record.filename) {
         await fs
           .unlink(join(this.config.downloadsDir, record.filename))

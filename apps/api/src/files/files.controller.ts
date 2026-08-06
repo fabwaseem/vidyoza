@@ -1,4 +1,4 @@
-import { Controller, Get, Headers, Param, Res } from "@nestjs/common";
+import { Controller, Get, Headers, HttpStatus, Param, Res } from "@nestjs/common";
 import { ApiOperation, ApiParam, ApiProduces, ApiResponse, ApiTags } from "@nestjs/swagger";
 import { SkipThrottle } from "@nestjs/throttler";
 import type { Response } from "express";
@@ -15,6 +15,7 @@ export class FilesController {
   @ApiParam({ name: "filename" })
   @ApiProduces("application/octet-stream")
   @ApiResponse({ status: 200, description: "Full file" })
+  @ApiResponse({ status: 302, description: "Redirect to a presigned storage URL" })
   @ApiResponse({ status: 206, description: "Partial content" })
   @ApiResponse({ status: 404, description: "File not found or expired" })
   async download(
@@ -22,9 +23,15 @@ export class FilesController {
     @Headers("range") range: string | undefined,
     @Res() res: Response,
   ) {
-    const { stream, status, headers } = await this.files.stream(filename, range);
-    res.status(status).set(headers);
-    stream.pipe(res);
+    const result = await this.files.stream(filename, range);
+    if (result.kind === "redirect") {
+      // 302, not 301: the URL is time-limited, so it must never be cached as
+      // the permanent location of this file.
+      res.redirect(HttpStatus.FOUND, result.url);
+      return;
+    }
+    res.status(result.status).set(result.headers);
+    result.stream.pipe(res);
   }
 
   @Get(":filename/metadata")

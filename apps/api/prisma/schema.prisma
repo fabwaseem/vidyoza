@@ -47,6 +47,9 @@ model Download {
   quality       String?
   format        String?
   filename      String?
+  /// Object key when the file was offloaded to a bucket; null while it lives
+  /// on local disk. Kept alongside `filename`, which stays the display name.
+  storageKey    String?
   fileSizeBytes BigInt?
   error         String?
   progress      Float     @default(0)

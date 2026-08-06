@@ -178,6 +178,10 @@ export class AppConfigService {
     return this.config.get("YTDLP_JS_RUNTIME", { infer: true }).trim();
   }
 
+  get ytdlpPotBaseUrl(): string {
+    return this.config.get("YTDLP_POT_BASE_URL", { infer: true }).trim().replace(/\/+$/, "");
+  }
+
   get ytdlpAutoUpdate(): boolean {
     return this.config.get("YTDLP_AUTO_UPDATE", { infer: true });
   }

@@ -35,8 +35,25 @@ ENV NODE_ENV=production
 #          yt-dlp binary cannot run (musl, unusual libc).
 # ca-certificates: TLS to the platforms and to GitHub for engine downloads.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg python3 ca-certificates \
+    && apt-get install -y --no-install-recommends ffmpeg python3 ca-certificates curl unzip \
     && rm -rf /var/lib/apt/lists/*
+
+# yt-dlp's proof-of-origin token plugin.
+#
+# YouTube refuses a growing share of videos to clients that cannot present a PO
+# token, and enforces that hardest against server IP ranges — the same video a
+# home connection serves is answered with "Sign in to confirm you're not a
+# bot". The plugin lets yt-dlp fetch a token from a provider service; without
+# it, no combination of player clients gets through.
+#
+# yt-dlp discovers plugins in a `yt-dlp-plugins` folder beside its executable,
+# which is BIN_DIR — verified against this exact standalone build.
+ARG BGUTIL_VERSION=1.3.1
+RUN mkdir -p /app/apps/api/bin/yt-dlp-plugins/bgutil \
+    && curl -fsSL -o /tmp/bgutil.zip \
+       "https://github.com/Brainicism/bgutil-ytdlp-pot-provider/releases/download/${BGUTIL_VERSION}/bgutil-ytdlp-pot-provider.zip" \
+    && unzip -q /tmp/bgutil.zip -d /app/apps/api/bin/yt-dlp-plugins/bgutil \
+    && rm /tmp/bgutil.zip
 
 # Whole workspace is copied rather than pruned: pnpm links workspace packages
 # by symlink, and re-resolving them in a slimmer runtime image reliably breaks

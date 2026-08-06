@@ -88,6 +88,13 @@ export const envSchema = z.object({
    * "none" disables the flag entirely and leaves yt-dlp on its own defaults.
    */
   YTDLP_JS_RUNTIME: z.string().optional().default(""),
+  /**
+   * Base URL of a bgutil proof-of-origin token provider, e.g.
+   * http://bgutil.railway.internal:4416. YouTube refuses some videos to
+   * clients that cannot present a PO token, and enforces it hardest against
+   * server IPs; empty disables the integration and those videos stay blocked.
+   */
+  YTDLP_POT_BASE_URL: z.string().optional().default(""),
   YTDLP_AUTO_UPDATE: booleanish("true"),
   YTDLP_CONCURRENT_FRAGMENTS: z.coerce.number().int().min(1).max(16).default(4),
   /**

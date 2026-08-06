@@ -217,15 +217,26 @@ export class YtdlpService {
     if (this.binaries.jsRuntime) {
       args.push("--js-runtimes", this.binaries.jsRuntime);
     }
-    // YouTube demands a proof-of-origin token from its web clients for a
-    // growing share of videos, and answers without one by claiming the caller
-    // is a bot — from a residential IP just as readily as from a datacenter,
-    // so it is not something cookies or a proxy reliably fix. The embedded-TV
-    // and Android clients are not held to that check, so listing them after
-    // the default turns a hard failure into a fallback yt-dlp takes on its
-    // own, inside a single invocation. Namespaced to youtube, so it is inert
-    // for every other extractor.
+    // YouTube demands a proof-of-origin token for a growing share of videos
+    // and answers without one by claiming the caller is a bot. The embedded-TV
+    // and Android clients escape that check, so listing them after the default
+    // lets yt-dlp fall through to a working client inside a single invocation.
+    //
+    // That is enough from a residential connection but not from a server IP
+    // range, which YouTube holds to the check on every client — measured, not
+    // assumed: the same video these clients serve here is refused in
+    // production. The PO token provider below is what covers that gap.
+    // Namespaced to youtube, so it is inert for every other extractor.
     args.push("--extractor-args", `youtube:player_client=${YOUTUBE_CLIENTS}`);
+    // Points the bundled bgutil plugin at its provider. Without a provider the
+    // plugin loads but has nothing to ask, so the flag is only worth sending
+    // when one is actually configured.
+    if (this.config.ytdlpPotBaseUrl) {
+      args.push(
+        "--extractor-args",
+        `youtubepot-bgutilhttp:base_url=${this.config.ytdlpPotBaseUrl}`,
+      );
+    }
     const cookies = this.binaries.cookiesPath;
     if (cookies && fsSync.existsSync(cookies)) {
       args.push("--cookies", cookies);

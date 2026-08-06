@@ -162,6 +162,15 @@ function normalizeEntry(entry: RawEntry, parent: RawCollection): CollectionEntry
   };
 }
 
+/**
+ * YouTube player clients, in the order yt-dlp should try them.
+ *
+ * `default` first so nothing changes for the videos that already work; the
+ * rest are the clients verified to still serve a video that the web clients
+ * refuse with "Sign in to confirm you're not a bot".
+ */
+const YOUTUBE_CLIENTS = "default,tv_embedded,android_vr,android";
+
 const AUDIO_QUALITY_ARG: Record<AudioQuality, string> = {
   best: "0",
   high: "2",
@@ -208,6 +217,15 @@ export class YtdlpService {
     if (this.binaries.jsRuntime) {
       args.push("--js-runtimes", this.binaries.jsRuntime);
     }
+    // YouTube demands a proof-of-origin token from its web clients for a
+    // growing share of videos, and answers without one by claiming the caller
+    // is a bot — from a residential IP just as readily as from a datacenter,
+    // so it is not something cookies or a proxy reliably fix. The embedded-TV
+    // and Android clients are not held to that check, so listing them after
+    // the default turns a hard failure into a fallback yt-dlp takes on its
+    // own, inside a single invocation. Namespaced to youtube, so it is inert
+    // for every other extractor.
+    args.push("--extractor-args", `youtube:player_client=${YOUTUBE_CLIENTS}`);
     const cookies = this.binaries.cookiesPath;
     if (cookies && fsSync.existsSync(cookies)) {
       args.push("--cookies", cookies);

@@ -185,10 +185,16 @@ function ladder(url: string, platform: Platform | null): Attempt[] {
         plain,
         {
           url,
-          // A second player client sees formats the default one is denied when
-          // YouTube is throttling a client family.
-          args: ["--extractor-args", "youtube:player_client=default,web_safari"],
-          label: "alternate player client",
+          // The base args already list the clients that dodge YouTube's
+          // proof-of-origin check, so a retry has to reach for a genuinely
+          // different set rather than a weaker one — leading with the clients
+          // that never depend on a web session, and adding the ones that
+          // sometimes carry formats the others lack.
+          args: [
+            "--extractor-args",
+            "youtube:player_client=tv_embedded,android_vr,android,ios,mweb,web_embedded",
+          ],
+          label: "non-web player clients",
         },
         desktop,
       ];

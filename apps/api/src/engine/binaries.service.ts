@@ -84,6 +84,19 @@ export class BinariesService implements OnModuleInit {
     return this._ffmpegPath;
   }
 
+  /**
+   * Directory holding yt-dlp plugins, when one is present.
+   *
+   * Passed to yt-dlp explicitly rather than relying on it being discovered
+   * beside the executable: the standalone build resolves that location from
+   * the frozen binary, which is not somewhere we control, and a plugin that
+   * silently fails to load looks exactly like a plugin that is not installed.
+   */
+  get pluginDir(): string {
+    const dir = path.join(this.config.binDir, "yt-dlp-plugins");
+    return fsSync.existsSync(dir) ? dir : "";
+  }
+
   /** Resolved cookies file (COOKIES_FILE, or COOKIES_B64 written to disk). */
   get cookiesPath(): string {
     return this._cookiesPath;

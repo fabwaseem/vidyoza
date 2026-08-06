@@ -223,6 +223,10 @@ export class YtdlpService {
     if (this.binaries.jsRuntime) {
       args.push("--js-runtimes", this.binaries.jsRuntime);
     }
+    // "default" keeps yt-dlp's own search paths alongside ours.
+    if (this.binaries.pluginDir) {
+      args.push("--plugin-dirs", "default", "--plugin-dirs", this.binaries.pluginDir);
+    }
     // YouTube demands a proof-of-origin token for a growing share of videos
     // and answers without one by claiming the caller is a bot. The embedded-TV
     // and Android clients escape that check, so listing them after the default

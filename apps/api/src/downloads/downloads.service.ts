@@ -7,7 +7,8 @@ import { join } from "path";
 import { AppConfigService } from "../config/app-config.service";
 import { ApiException, ErrorCode } from "../common/errors";
 import { sanitizeFilename } from "../common/utils/filename";
-import { CancelledError, YtdlpService } from "../engine/ytdlp.service";
+import { ExtractionService } from "../engine/extraction.service";
+import { CancelledError } from "../engine/ytdlp.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type { ValidatedKey } from "../auth/api-key.service";
 import type { SessionUser } from "../auth/auth-session.service";
@@ -30,7 +31,7 @@ export class DownloadsService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly ytdlp: YtdlpService,
+    private readonly extraction: ExtractionService,
     private readonly queue: JobQueue,
     private readonly events: JobEventsService,
     private readonly config: AppConfigService,
@@ -88,7 +89,7 @@ export class DownloadsService {
     // effectively free in the normal flow: the frontend fetched (and cached)
     // it moments earlier.
     try {
-      const info = await this.ytdlp.getMediaInfo(dto.url);
+      const info = await this.extraction.getMediaInfo(dto.url);
       this.assertDuration(info.durationSeconds, principal);
     } catch (error) {
       if (error instanceof ApiException) throw error;
@@ -245,7 +246,7 @@ export class DownloadsService {
       await this.update(jobId, { status: "FETCHING_INFO" });
       this.events.emit(jobId, { type: "status", status: "FETCHING_INFO" });
 
-      const info = await this.ytdlp.getMediaInfo(dto.url);
+      const info = await this.extraction.getMediaInfo(dto.url);
 
       if (info.isLive) {
         await fail("Live streams cannot be downloaded until they finish.");
@@ -282,31 +283,42 @@ export class DownloadsService {
       this.events.emit(jobId, { type: "status", status: "DOWNLOADING" });
 
       let lastDbUpdate = 0;
-      const { child, done } = await this.ytdlp.spawnDownload({
-        url: dto.url,
-        request: { ...dto },
-        outputPath: outputTemplate,
-        onProgress: (p) => {
-          this.events.emit(jobId, {
-            type: "progress",
-            status: "DOWNLOADING",
-            percentage: p.percentage,
-            downloadedBytes: p.downloadedBytes,
-            totalBytes: p.totalBytes,
-            speed: p.speed,
-            eta: p.eta,
-          });
-          const now = Date.now();
-          if (now - lastDbUpdate > 1500) {
-            lastDbUpdate = now;
-            void this.update(jobId, { progress: p.percentage }).catch(() => undefined);
-          }
-        },
-      });
-
-      this.queue.registerProcess(jobId, child);
       try {
-        await done;
+        await this.extraction.runDownload({
+          url: dto.url,
+          request: { ...dto },
+          outputPath: outputTemplate,
+          // The direct-download fallback has no output template to interpret,
+          // so it needs the container and kind spelled out.
+          kind: dto.kind,
+          format,
+          // Each retry spawns a fresh process; re-register so a cancel that
+          // lands mid-ladder kills the one actually running.
+          onProcess: (child) => this.queue.registerProcess(jobId, child),
+          isCancelled: () => this.queue.wasCancelled(jobId),
+          onRetry: ({ attempt, total, reason }) => {
+            this.logger.warn(`Job ${jobId} retrying (${attempt}/${total}): ${reason}`);
+            // The bar restarts with the new process; say so rather than letting
+            // it silently snap backwards.
+            this.events.emit(jobId, { type: "status", status: "DOWNLOADING" });
+          },
+          onProgress: (p) => {
+            this.events.emit(jobId, {
+              type: "progress",
+              status: "DOWNLOADING",
+              percentage: p.percentage,
+              downloadedBytes: p.downloadedBytes,
+              totalBytes: p.totalBytes,
+              speed: p.speed,
+              eta: p.eta,
+            });
+            const now = Date.now();
+            if (now - lastDbUpdate > 1500) {
+              lastDbUpdate = now;
+              void this.update(jobId, { progress: p.percentage }).catch(() => undefined);
+            }
+          },
+        });
       } finally {
         this.queue.releaseProcess(jobId);
       }
@@ -375,18 +387,35 @@ export class DownloadsService {
     }
   }
 
+  /**
+   * Removes the leftovers of a cancelled or failed job.
+   *
+   * Retried because cleanup races the process that was just killed: on Windows
+   * an unlink of a file the dying worker still holds open fails outright, and a
+   * single best-effort pass would leave a half-downloaded file on disk forever
+   * — invisible to the TTL sweeper, which only knows about completed rows.
+   */
   private async cleanupPartials(base: string): Promise<void> {
-    try {
-      const dir = this.config.downloadsDir;
-      const files = await fs.readdir(dir);
-      await Promise.all(
-        files
-          .filter((f) => f.startsWith(base))
-          .map((f) => fs.unlink(join(dir, f)).catch(() => undefined)),
-      );
-    } catch {
-      // best-effort cleanup
+    const dir = this.config.downloadsDir;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 400));
+      let remaining = 0;
+      try {
+        const files = (await fs.readdir(dir)).filter((f) => f.startsWith(base));
+        if (files.length === 0) return;
+        for (const file of files) {
+          try {
+            await fs.unlink(join(dir, file));
+          } catch {
+            remaining++;
+          }
+        }
+      } catch {
+        return; // directory is gone — nothing to clean
+      }
+      if (remaining === 0) return;
     }
+    this.logger.warn(`Could not remove all partial files for ${base}`);
   }
 
   private update(id: string, data: Record<string, unknown>) {

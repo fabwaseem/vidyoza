@@ -23,6 +23,7 @@ import { ChildProcess, execFile, spawn } from "child_process";
 import * as fsSync from "fs";
 import { promisify } from "util";
 import { AppConfigService } from "../config/app-config.service";
+import { DETACH_CHILDREN } from "../common/utils/kill-tree";
 import { BinariesService } from "./binaries.service";
 import {
   EngineProgress,
@@ -30,6 +31,16 @@ import {
   ProgressAggregator,
   parseProgressLine,
 } from "./progress";
+import {
+  Attempt,
+  briefError,
+  buildAttempts,
+  isKnownTransient,
+  isRetryable,
+  rawErrorText,
+  retryDelayMs,
+  sleep,
+} from "./resilience";
 
 const execFileAsync = promisify(execFile);
 
@@ -37,6 +48,20 @@ export interface SpawnedDownload {
   child: ChildProcess;
   /** Resolves on success, rejects with a friendly error. */
   done: Promise<void>;
+}
+
+/** Everything the caller needs to drive one retrying download. */
+export interface RunDownloadInput {
+  url: string;
+  request: CreateDownloadRequest;
+  outputPath: string;
+  onProgress: (p: EngineProgress) => void;
+  /** Receives the live child of every attempt, so cancellation can reach it. */
+  onProcess?: (child: ChildProcess) => void;
+  /** Consulted between attempts — a cancelled job must not be retried. */
+  isCancelled?: () => boolean;
+  /** Fired before each retry, for status reporting. */
+  onRetry?: (info: { attempt: number; total: number; reason: string }) => void;
 }
 
 /** Raw subset of yt-dlp's --dump-json output we rely on. */
@@ -144,18 +169,9 @@ const AUDIO_QUALITY_ARG: Record<AudioQuality, string> = {
   low: "7",
 };
 
-const INFO_CACHE_MAX = 500;
-
 @Injectable()
 export class YtdlpService {
   private readonly logger = new Logger(YtdlpService.name);
-
-  /**
-   * TTL cache for media info keyed by URL, storing promises so concurrent
-   * requests share one extraction. Extraction costs seconds of subprocess
-   * time; the paste → download flow alone hits it twice for the same URL.
-   */
-  private readonly infoCache = new Map<string, { promise: Promise<MediaInfo>; expires: number }>();
 
   constructor(
     private readonly binaries: BinariesService,
@@ -167,6 +183,10 @@ export class YtdlpService {
       playlist ? "--yes-playlist" : "--no-playlist",
       "--no-warnings",
       "--restrict-filenames",
+      // A yt-dlp.conf left on the host would silently change behaviour we have
+      // tuned here, and the symptom (works on my machine) is miserable to
+      // diagnose. Every option this service relies on is passed explicitly.
+      "--ignore-config",
       // Fail fast on dead sockets and retry transient network errors instead
       // of hanging — datacenter networks flake more than home connections.
       "--socket-timeout",
@@ -175,6 +195,13 @@ export class YtdlpService {
       "3",
       "--fragment-retries",
       "5",
+      // yt-dlp's own retry budget for the errors it recognizes as retryable.
+      // It does not cover extractor parse failures — those are handled by the
+      // attempt ladder in `run`/`runDownload`.
+      "--extractor-retries",
+      "3",
+      "--retry-sleep",
+      "linear=1::2",
     ];
     // Solves YouTube's `n` challenge. Without it YouTube returns storyboards
     // only and reports a bot check — see BinariesService.resolveJsRuntime.
@@ -200,46 +227,88 @@ export class YtdlpService {
     return args;
   }
 
-  private async run(args: string[], timeoutMs = 60_000): Promise<string> {
+  /**
+   * Attempt-only args, minus anything the operator has already pinned.
+   *
+   * `YTDLP_EXTRA_ARGS` is documented as the last word on configuration, so a
+   * deployment that sets its own `--user-agent` keeps it even on a retry rung
+   * that would otherwise supply one.
+   *
+   * Every rung in the ladder is built from `--flag value` pairs, which is what
+   * lets a dropped flag take its value with it.
+   */
+  private attemptArgs(attempt: Attempt): string[] {
+    const pinned = new Set(this.config.ytdlpExtraArgs.filter((a) => a.startsWith("--")));
+    const args: string[] = [];
+    for (let i = 0; i < attempt.args.length - 1; i += 2) {
+      if (!pinned.has(attempt.args[i])) args.push(attempt.args[i], attempt.args[i + 1]);
+    }
+    return args;
+  }
+
+  /**
+   * Runs one read-only yt-dlp operation, climbing the attempt ladder until it
+   * succeeds or hits a failure no retry can fix.
+   *
+   * `opArgs` carries only the operation itself (`--dump-json`, `--flat-playlist`
+   * …); the base args, the per-attempt variations and the URL are composed here,
+   * because the URL is part of what an attempt varies.
+   */
+  private async run(
+    opArgs: string[],
+    opts: { url: string; playlist?: boolean; timeoutMs?: number },
+  ): Promise<string> {
     await this.binaries.ensureReady();
-    const inv = this.binaries.ytdlp;
-    try {
-      const { stdout } = await execFileAsync(inv.command, [...inv.argsPrefix, ...args], {
-        timeout: timeoutMs,
-        maxBuffer: 64 * 1024 * 1024,
-        windowsHide: true,
-      });
-      return stdout;
-    } catch (error) {
-      throw new Error(friendlyYtdlpError(error));
+
+    const attempts = buildAttempts(
+      opts.url,
+      detectPlatform(opts.url),
+      this.config.ytdlpMaxAttempts,
+    );
+    const timeout = opts.timeoutMs ?? 60_000;
+    let lastError = "";
+
+    for (let i = 0; i < attempts.length; i++) {
+      const attempt = attempts[i];
+      try {
+        const inv = this.binaries.ytdlp;
+        const args = [
+          ...this.baseArgs({ playlist: opts.playlist }),
+          ...this.attemptArgs(attempt),
+          ...opArgs,
+          attempt.url,
+        ];
+        const { stdout } = await execFileAsync(inv.command, [...inv.argsPrefix, ...args], {
+          timeout,
+          maxBuffer: 64 * 1024 * 1024,
+          windowsHide: true,
+        });
+        if (i > 0) {
+          this.logger.log(
+            `Recovered on attempt ${i + 1}/${attempts.length} via "${attempt.label}": ${opts.url}`,
+          );
+        }
+        return stdout;
+      } catch (error) {
+        lastError = rawErrorText(error);
+        if (i === attempts.length - 1 || !isRetryable(lastError)) break;
+        this.logger.warn(
+          `Attempt ${i + 1}/${attempts.length} ("${attempt.label}") failed${
+            isKnownTransient(lastError) ? " transiently" : ""
+          }, retrying: ${briefError(lastError)}`,
+        );
+        await sleep(retryDelayMs(i, this.config.ytdlpRetryBaseMs));
+      }
     }
+
+    throw new Error(friendlyYtdlpError(lastError));
   }
 
-  async getMediaInfo(url: string): Promise<MediaInfo> {
-    const ttl = this.config.mediaCacheTtlMs;
-    if (ttl <= 0) return this.extractInfo(url);
-
-    const now = Date.now();
-    const hit = this.infoCache.get(url);
-    if (hit && hit.expires > now) return hit.promise;
-
-    const promise = this.extractInfo(url);
-    // Never cache failures — transient platform errors must stay retryable.
-    promise.catch(() => this.infoCache.delete(url));
-
-    if (this.infoCache.size >= INFO_CACHE_MAX) {
-      const oldest = this.infoCache.keys().next().value;
-      if (oldest !== undefined) this.infoCache.delete(oldest);
-    }
-    this.infoCache.set(url, { promise, expires: now + ttl });
-    return promise;
-  }
-
-  private async extractInfo(url: string): Promise<MediaInfo> {
+  /** Uncached single-engine extraction. Caching lives in ExtractionService. */
+  async extractInfo(url: string): Promise<MediaInfo> {
     const platform = detectPlatform(url);
-    const stdout = await this.run([...this.baseArgs(), "--dump-json", "--no-download", url]);
-    const raw = JSON.parse(stdout) as RawInfo;
-    return this.normalizeInfo(raw, url, platform ?? "youtube");
+    const stdout = await this.run(["--dump-json", "--no-download"], { url });
+    return this.normalizeInfo(parseFirstJson<RawInfo>(stdout), url, platform ?? "youtube");
   }
 
   /**
@@ -266,18 +335,16 @@ export class YtdlpService {
     const end = offset + limit;
     const stdout = await this.run(
       [
-        ...this.baseArgs({ playlist: true }),
         "--dump-single-json",
         "--flat-playlist",
         "--no-download",
         "--playlist-items",
         `${offset}:${end}`,
-        url,
       ],
-      180_000,
+      { url, playlist: true, timeoutMs: 180_000 },
     );
 
-    const raw = JSON.parse(stdout) as RawCollection;
+    const raw = parseFirstJson<RawCollection>(stdout);
     const all = raw.entries ?? [];
     const hasMore = all.length > limit;
     const page = hasMore ? all.slice(0, limit) : all;
@@ -302,21 +369,19 @@ export class YtdlpService {
   }
 
   async getPlaylistInfo(url: string, limit = 100): Promise<PlaylistInfo> {
+    // Playlists need the same cookies/proxy/JS-runtime hardening as single
+    // videos — the bot check applies to playlist pages too.
     const stdout = await this.run(
       [
-        // Playlists need the same cookies/proxy/JS-runtime hardening as single
-        // videos — the bot check applies to playlist pages too.
-        ...this.baseArgs({ playlist: true }),
         "--dump-single-json",
         "--flat-playlist",
         "--no-download",
         "--playlist-items",
         `1:${limit}`,
-        url,
       ],
-      120_000,
+      { url, playlist: true, timeoutMs: 120_000 },
     );
-    const raw = JSON.parse(stdout) as {
+    const raw = parseFirstJson<{
       id?: string;
       title?: string;
       entries?: Array<{
@@ -327,7 +392,7 @@ export class YtdlpService {
         duration?: number;
         uploader?: string;
       }>;
-    };
+    }>(stdout);
     const entries = (raw.entries ?? []).map((e) => ({
       id: e.id ?? "",
       title: e.title ?? "Untitled",
@@ -346,21 +411,82 @@ export class YtdlpService {
   }
 
   /**
-   * Builds args and spawns a yt-dlp download writing to `outputPath`.
+   * Downloads to `outputPath`, climbing the attempt ladder on transient failure.
+   *
+   * The download pass re-extracts the page, so it is exposed to exactly the
+   * flakiness `run` guards against — and it is the more painful place to hit it,
+   * because the user has already committed to the download by then. Each
+   * attempt spawns a fresh process and hands it to `onProcess`, so cancellation
+   * always reaches the one that is actually running.
+   */
+  async runDownload(input: RunDownloadInput): Promise<void> {
+    await this.binaries.ensureReady();
+
+    const attempts = buildAttempts(
+      input.url,
+      detectPlatform(input.url),
+      this.config.ytdlpMaxAttempts,
+    );
+    let lastError = "";
+
+    for (let i = 0; i < attempts.length; i++) {
+      if (input.isCancelled?.()) throw new CancelledError();
+      const attempt = attempts[i];
+      try {
+        const { child, done } = await this.spawnDownload(input, attempt);
+        input.onProcess?.(child);
+        await done;
+        if (i > 0) {
+          this.logger.log(
+            `Download recovered on attempt ${i + 1}/${attempts.length} via "${attempt.label}": ${input.url}`,
+          );
+        }
+        return;
+      } catch (error) {
+        // A cancelled job is a decision, not a failure — never retry it.
+        if (error instanceof CancelledError || input.isCancelled?.()) throw error;
+
+        lastError = rawErrorText(error);
+        if (i === attempts.length - 1 || !isRetryable(lastError)) break;
+        this.logger.warn(
+          `Download attempt ${i + 1}/${attempts.length} ("${attempt.label}") failed, retrying: ${briefError(lastError)}`,
+        );
+        input.onRetry?.({
+          attempt: i + 1,
+          total: attempts.length,
+          reason: briefError(lastError),
+        });
+        await sleep(retryDelayMs(i, this.config.ytdlpRetryBaseMs));
+      }
+    }
+
+    throw new Error(friendlyYtdlpError(lastError));
+  }
+
+  /**
+   * Builds args and spawns a single yt-dlp download writing to `outputPath`.
    * Progress is delivered via the `onProgress` callback.
    */
-  async spawnDownload(input: {
-    url: string;
-    request: CreateDownloadRequest;
-    outputPath: string;
-    onProgress: (p: EngineProgress) => void;
-  }): Promise<SpawnedDownload> {
+  async spawnDownload(
+    input: {
+      url: string;
+      request: CreateDownloadRequest;
+      outputPath: string;
+      onProgress: (p: EngineProgress) => void;
+    },
+    attempt: Attempt = { url: input.url, args: [], label: "default" },
+  ): Promise<SpawnedDownload> {
     await this.binaries.ensureReady();
     const inv = this.binaries.ytdlp;
-    const args = this.buildDownloadArgs(input.url, input.request, input.outputPath);
+    const args = this.buildDownloadArgs(attempt, input.request, input.outputPath);
     this.logger.debug(`yt-dlp ${args.join(" ")}`);
 
-    const child = spawn(inv.command, [...inv.argsPrefix, ...args], { windowsHide: true });
+    // Detached on POSIX so cancellation can signal the whole process group —
+    // yt-dlp does its work in a child of the process we spawn. See killTree.
+    const child = spawn(inv.command, [...inv.argsPrefix, ...args], {
+      windowsHide: true,
+      detached: DETACH_CHILDREN,
+    });
 
     const done = new Promise<void>((resolve, reject) => {
       let stderrTail = "";
@@ -378,7 +504,9 @@ export class YtdlpService {
         stderrTail = (stderrTail + data.toString()).slice(-4000);
       });
 
-      child.on("error", (err) => reject(new Error(friendlyYtdlpError(err))));
+      // Rejections carry raw yt-dlp text, not the friendly message: the caller
+      // classifies it for retry first, and only the final failure is translated.
+      child.on("error", (err) => reject(err));
 
       child.on("close", (code, signal) => {
         if (signal === "SIGTERM" || signal === "SIGKILL") {
@@ -386,7 +514,7 @@ export class YtdlpService {
         } else if (code === 0) {
           resolve();
         } else {
-          reject(new Error(friendlyYtdlpError(new Error(stderrTail || `exit code ${code}`))));
+          reject(new Error(stderrTail || `exit code ${code}`));
         }
       });
     });
@@ -395,12 +523,13 @@ export class YtdlpService {
   }
 
   private buildDownloadArgs(
-    url: string,
+    attempt: Attempt,
     request: CreateDownloadRequest,
     outputPath: string,
   ): string[] {
     const args = [
       ...this.baseArgs(),
+      ...this.attemptArgs(attempt),
       "--newline",
       "--progress-template",
       PROGRESS_TEMPLATE,
@@ -446,7 +575,7 @@ export class YtdlpService {
       args.push("--download-sections", `*${start}-${end}`, "--force-keyframes-at-cuts");
     }
 
-    args.push(url);
+    args.push(attempt.url);
     return args;
   }
 
@@ -504,6 +633,35 @@ export class CancelledError extends Error {
   }
 }
 
+/**
+ * Parses the first JSON document out of yt-dlp's stdout.
+ *
+ * `--dump-json` emits one object *per entry*, and a link we treat as a single
+ * video can still resolve to several (Facebook share links, Instagram
+ * carousels, X posts with multiple videos). A plain `JSON.parse` of the whole
+ * buffer then throws on the second object's opening brace and the request fails
+ * for a video that extracted perfectly well. The first document is the one the
+ * URL named, so it is the one we want.
+ */
+function parseFirstJson<T>(stdout: string): T {
+  const trimmed = stdout.trim();
+  if (!trimmed) throw new Error("The download engine returned no data for this URL.");
+  try {
+    return JSON.parse(trimmed) as T;
+  } catch {
+    for (const line of trimmed.split(/\r?\n/)) {
+      const candidate = line.trim();
+      if (!candidate.startsWith("{")) continue;
+      try {
+        return JSON.parse(candidate) as T;
+      } catch {
+        // Not a complete document on its own — keep looking.
+      }
+    }
+    throw new Error("The download engine returned unreadable data for this URL.");
+  }
+}
+
 function videoFormatSelector(quality: VideoQuality): string {
   if (quality === "highest") return "bestvideo*+bestaudio/best";
   if (quality === "lowest") return "worstvideo*+worstaudio/worst";
@@ -541,7 +699,7 @@ export function friendlyYtdlpError(error: unknown): string {
     return "This video is age-restricted and cannot be downloaded.";
   if (lower.includes("requested format is not available"))
     return "The requested quality/format is not available for this media.";
-  if (lower.includes("geo restricted") || lower.includes("not available in your country"))
+  if (/geo[- ]restrict|not (made this video )?available (in|from) your (country|location)/.test(lower))
     return "This media is geo-restricted.";
   if (lower.includes("timed out") || lower.includes("timeout"))
     return "The request to the platform timed out. Please try again.";
@@ -549,6 +707,11 @@ export function friendlyYtdlpError(error: unknown): string {
     return "The platform is rate-limiting requests right now. Please try again later.";
   if (lower.includes("live event") || lower.includes("is live"))
     return "Live streams cannot be downloaded until they finish.";
+  // Reaching here means every attempt in the ladder hit this, so the advice to
+  // wait is genuine rather than a shrug — the platform is serving a page shape
+  // the extractor cannot read right now.
+  if (lower.includes("cannot parse data") || lower.includes("unable to extract"))
+    return "The platform returned a page this downloader could not read. That is usually temporary — please try again in a minute.";
 
   const errLine = raw
     .split("\n")

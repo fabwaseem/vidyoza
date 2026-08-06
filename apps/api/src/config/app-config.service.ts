@@ -152,4 +152,12 @@ export class AppConfigService {
   get ytdlpConcurrentFragments(): number {
     return this.config.get("YTDLP_CONCURRENT_FRAGMENTS", { infer: true });
   }
+
+  get ytdlpMaxAttempts(): number {
+    return this.config.get("YTDLP_MAX_ATTEMPTS", { infer: true });
+  }
+
+  get ytdlpRetryBaseMs(): number {
+    return this.config.get("YTDLP_RETRY_BASE_MS", { infer: true });
+  }
 }

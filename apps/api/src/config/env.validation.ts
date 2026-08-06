@@ -66,6 +66,16 @@ export const envSchema = z.object({
   YTDLP_JS_RUNTIME: z.string().optional().default(""),
   YTDLP_AUTO_UPDATE: booleanish("true"),
   YTDLP_CONCURRENT_FRAGMENTS: z.coerce.number().int().min(1).max(16).default(4),
+  /**
+   * Total yt-dlp tries per extraction or download, including the first.
+   * Kept deliberately low: a platform that is actively refusing to serve its
+   * watch page will refuse it again a second later, and the real recovery path
+   * is the alternate extractors in ExtractionService, not more attempts.
+   * 1 disables the ladder.
+   */
+  YTDLP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(2),
+  /** Base for the exponential backoff between attempts, in milliseconds. */
+  YTDLP_RETRY_BASE_MS: z.coerce.number().int().min(0).max(30_000).default(800),
 });
 
 export type Env = z.infer<typeof envSchema>;

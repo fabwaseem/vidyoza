@@ -11,6 +11,7 @@ import {
   normalizeCollectionUrl,
 } from "@vidyoza/shared";
 import { ApiException, ErrorCode } from "../common/errors";
+import { ExtractionService } from "../engine/extraction.service";
 import { YtdlpService } from "../engine/ytdlp.service";
 
 /** One extraction already covers this many rows in ~2s; more just adds latency. */
@@ -18,7 +19,10 @@ const MAX_COLLECTION_PAGE = 100;
 
 @Injectable()
 export class MediaService {
-  constructor(private readonly ytdlp: YtdlpService) {}
+  constructor(
+    private readonly extraction: ExtractionService,
+    private readonly ytdlp: YtdlpService,
+  ) {}
 
   private assertSupported(url: string): void {
     if (!url || !isValidHttpUrl(url)) {
@@ -35,7 +39,7 @@ export class MediaService {
   async getInfo(url: string) {
     this.assertSupported(url);
     try {
-      return await this.ytdlp.getMediaInfo(url.trim());
+      return await this.extraction.getMediaInfo(url.trim());
     } catch (error) {
       throw new ApiException(
         ErrorCode.EXTRACTION_FAILED,

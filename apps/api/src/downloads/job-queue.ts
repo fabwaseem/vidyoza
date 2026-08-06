@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import type { ChildProcess } from "child_process";
 import { AppConfigService } from "../config/app-config.service";
+import { hasExited, killTree } from "../common/utils/kill-tree";
 
 interface QueuedJob {
   jobId: string;
@@ -57,9 +58,11 @@ export class JobQueue {
     const child = this.processes.get(jobId);
     if (child) {
       this.cancelled.add(jobId);
-      child.kill("SIGTERM");
+      killTree(child, "SIGTERM");
       setTimeout(() => {
-        if (!child.killed) child.kill("SIGKILL");
+        // `child.killed` only records that a signal was sent, so the old check
+        // never escalated. Exit status is the question actually being asked.
+        if (!hasExited(child)) killTree(child, "SIGKILL");
       }, 5000).unref?.();
       return "killed";
     }

@@ -8,11 +8,39 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { promisify } from "util";
+import { createHash } from "crypto";
 import { AppConfigService } from "../config/app-config.service";
+import { StorageService } from "../storage/storage.service";
 
 const execFileAsync = promisify(execFile);
 
 const RELEASE_BASE = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
+
+/**
+ * Where the cookie jar lives in the bucket.
+ *
+ * Namespaced away from media so the files endpoint cannot serve it — that
+ * endpoint refuses any key containing a separator for exactly this reason.
+ */
+const COOKIE_OBJECT_KEY = "internal/cookies.txt";
+
+/**
+ * Cheap sanity check that a blob is a Netscape cookie jar with real entries.
+ *
+ * Guards both directions: a malformed COOKIES_B64 never becomes the live jar,
+ * and a truncated local file never overwrites a good stored one.
+ */
+export function looksLikeCookieJar(text: string): boolean {
+  if (!text || text.length < 32) return false;
+  const lines = text
+    .split(/\r?\n/)
+    .filter((l) => l.trim() && !l.trimStart().startsWith("#"));
+  return lines.some((l) => l.split("\t").length >= 7);
+}
+
+function digest(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
 
 const FFMPEG_URLS: Partial<Record<string, string>> = {
   "win32:x64":
@@ -64,12 +92,16 @@ export class BinariesService implements OnModuleInit {
   private _jsRuntime = "";
   private pythonCmd: string | null = null;
 
+  private cookieDigest = "";
   private setupPromise: Promise<void> | null = null;
   private lastError: string | null = null;
   private lastAttemptAt = 0;
   private static readonly RETRY_COOLDOWN_MS = 30_000;
 
-  constructor(private readonly config: AppConfigService) {}
+  constructor(
+    private readonly config: AppConfigService,
+    private readonly storage: StorageService,
+  ) {}
 
   get ytdlp(): YtdlpInvocation {
     if (!this.invocation) {
@@ -439,23 +471,93 @@ export class BinariesService implements OnModuleInit {
     }
   }
 
-  /** Writes COOKIES_B64 to disk when set; otherwise uses COOKIES_FILE as-is. */
+  /**
+   * Resolves the cookie jar, preferring the copy kept in object storage.
+   *
+   * A cookie file is not static: YouTube rotates session cookies on use and
+   * yt-dlp writes the refreshed jar back. That is what keeps a session alive
+   * for months in a browser — and what a container cannot do on its own, since
+   * every redeploy discards the refreshed copy and falls back to the original
+   * COOKIES_B64 export, which ages out within weeks. Persisting the jar to the
+   * bucket closes that loop: the freshest version survives restarts, so the
+   * session rolls forward instead of decaying back to a fixed snapshot.
+   *
+   * Order is deliberate: storage first (freshest), then an explicit file, then
+   * the seed. The seed is only ever a starting point.
+   */
   private async resolveCookies(binDir: string): Promise<void> {
+    const target = path.join(binDir, "cookies.txt");
+
+    const stored = await this.storage.getText(COOKIE_OBJECT_KEY).catch(() => null);
+    if (stored && looksLikeCookieJar(stored)) {
+      await fs.writeFile(target, stored, { mode: 0o600 });
+      this._cookiesPath = target;
+      this.cookieDigest = digest(stored);
+      this.logger.log("Cookies restored from object storage");
+      return;
+    }
+
     const file = this.config.cookiesFile;
     if (file && fsSync.existsSync(file)) {
       this._cookiesPath = file;
+      this.cookieDigest = digest(await fs.readFile(file, "utf8").catch(() => ""));
+      await this.persistCookies();
       return;
     }
+
     const b64 = this.config.cookiesB64;
     if (b64) {
       try {
-        const target = path.join(binDir, "cookies.txt");
-        await fs.writeFile(target, Buffer.from(b64, "base64"), { mode: 0o600 });
+        const text = Buffer.from(b64, "base64").toString("utf8");
+        if (!looksLikeCookieJar(text)) {
+          this.logger.warn("COOKIES_B64 is not a Netscape cookie jar — ignoring it");
+          return;
+        }
+        await fs.writeFile(target, text, { mode: 0o600 });
         this._cookiesPath = target;
-        this.logger.log("Cookies loaded from COOKIES_B64");
+        this.cookieDigest = digest(text);
+        this.logger.log("Cookies seeded from COOKIES_B64");
+        await this.persistCookies();
       } catch (err) {
         this.logger.warn(`Failed to write cookies from COOKIES_B64: ${(err as Error).message}`);
       }
+    }
+  }
+
+  /**
+   * Writes the refreshed jar back to storage when it has changed.
+   *
+   * Runs on a timer rather than after each extraction because yt-dlp rewrites
+   * the file at the end of every run, and uploading on each one would cost far
+   * more requests than the handful of bytes justify.
+   */
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async persistCookies(): Promise<void> {
+    if (!this._cookiesPath || !this.storage.remote) return;
+    let text: string;
+    try {
+      text = await fs.readFile(this._cookiesPath, "utf8");
+    } catch {
+      return;
+    }
+
+    // Never let a truncated or half-written jar replace a good one: a
+    // concurrent yt-dlp run can be mid-write, and overwriting storage with
+    // that would destroy the very session this exists to preserve.
+    if (!looksLikeCookieJar(text)) {
+      this.logger.warn("Local cookie jar looks malformed — keeping the stored copy");
+      return;
+    }
+
+    const current = digest(text);
+    if (current === this.cookieDigest) return;
+
+    try {
+      await this.storage.putText(COOKIE_OBJECT_KEY, text);
+      this.cookieDigest = current;
+      this.logger.log("Refreshed cookies persisted to object storage");
+    } catch (err) {
+      this.logger.warn(`Could not persist cookies: ${(err as Error).message}`);
     }
   }
 

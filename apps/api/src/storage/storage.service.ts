@@ -3,6 +3,7 @@ import {
   DeleteObjectCommand,
   HeadObjectCommand,
   PutBucketLifecycleConfigurationCommand,
+  PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import { Upload } from "@aws-sdk/lib-storage";
@@ -164,6 +165,32 @@ export class StorageService implements OnModuleInit {
         new HeadObjectCommand({ Bucket: this.config.r2.bucket, Key: key }),
       );
       return { size: out.ContentLength ?? 0, contentType: out.ContentType };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Small text objects (cookie jars), kept out of the media namespace. */
+  async putText(key: string, text: string, contentType = "text/plain"): Promise<void> {
+    if (!this.client) throw new Error("Remote storage is not configured.");
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.config.r2.bucket,
+        Key: key,
+        Body: text,
+        ContentType: contentType,
+      }),
+    );
+  }
+
+  /** Reads a text object, or null when absent. */
+  async getText(key: string): Promise<string | null> {
+    if (!this.client) return null;
+    try {
+      const out = await this.client.send(
+        new GetObjectCommand({ Bucket: this.config.r2.bucket, Key: key }),
+      );
+      return (await out.Body?.transformToString()) ?? null;
     } catch {
       return null;
     }

@@ -36,6 +36,21 @@ export class FilesService {
     private readonly storage: StorageService,
   ) {}
 
+  /**
+   * Rejects anything that is not a bare media filename.
+   *
+   * The bucket holds more than finished downloads — the cookie jar lives there
+   * too — and this endpoint presigns whatever key it is handed. A request for
+   * `internal/cookies.txt` would otherwise be answered with a working download
+   * link to the server's credentials. Media keys never contain a separator, so
+   * refusing separators keeps this endpoint to exactly its own namespace.
+   */
+  private assertMediaKey(decoded: string): void {
+    if (decoded.includes("/") || decoded.includes("\\") || decoded.startsWith(".")) {
+      throw new ApiException(ErrorCode.FILE_NOT_FOUND, "Invalid filename", HttpStatus.BAD_REQUEST);
+    }
+  }
+
   private async resolve(filename: string): Promise<{ path: string; size: number }> {
     const decoded = decodeURIComponent(filename);
     const target = safeJoin(this.config.downloadsDir, decoded);
@@ -57,6 +72,7 @@ export class FilesService {
 
   async getMetadata(filename: string) {
     const decoded = decodeURIComponent(filename);
+    this.assertMediaKey(decoded);
 
     if (this.storage.remote) {
       const head = await this.storage.head(decoded);
@@ -84,6 +100,7 @@ export class FilesService {
 
   async stream(filename: string, range?: string): Promise<FileResponse> {
     const decoded = decodeURIComponent(filename);
+    this.assertMediaKey(decoded);
 
     // Remote first, but fall through to disk when the object is missing: a job
     // that finished just before the switch to bucket storage — or one whose

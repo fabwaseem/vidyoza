@@ -38,7 +38,21 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg python3 ca-certificates curl unzip \
     && rm -rf /var/lib/apt/lists/*
 
+# Whole workspace is copied rather than pruned: pnpm links workspace packages
+# by symlink, and re-resolving them in a slimmer runtime image reliably breaks
+# @vidyoza/shared. Image size is not the constraint for this service.
+
+COPY --from=build /app /app
+
+# yt-dlp and ffmpeg get resolved/downloaded into here at boot; downloads land
+# in DOWNLOADS_DIR. Both are ephemeral on Railway and that is fine — finished
+# files expire on FILE_TTL_MINUTES anyway.
+RUN mkdir -p /app/apps/api/bin /app/apps/api/downloads
+
 # yt-dlp's proof-of-origin token plugin.
+#
+# Installed AFTER the COPY above: that COPY replaces /app wholesale, so
+# anything written into BIN_DIR beforehand is silently discarded.
 #
 # YouTube refuses a growing share of videos to clients that cannot present a PO
 # token, and enforces that hardest against server IP ranges — the same video a
@@ -54,16 +68,6 @@ RUN mkdir -p /app/apps/api/bin/yt-dlp-plugins/bgutil \
        "https://github.com/Brainicism/bgutil-ytdlp-pot-provider/releases/download/${BGUTIL_VERSION}/bgutil-ytdlp-pot-provider.zip" \
     && unzip -q /tmp/bgutil.zip -d /app/apps/api/bin/yt-dlp-plugins/bgutil \
     && rm /tmp/bgutil.zip
-
-# Whole workspace is copied rather than pruned: pnpm links workspace packages
-# by symlink, and re-resolving them in a slimmer runtime image reliably breaks
-# @vidyoza/shared. Image size is not the constraint for this service.
-COPY --from=build /app /app
-
-# yt-dlp and ffmpeg get resolved/downloaded into here at boot; downloads land
-# in DOWNLOADS_DIR. Both are ephemeral on Railway and that is fine — finished
-# files expire on FILE_TTL_MINUTES anyway.
-RUN mkdir -p /app/apps/api/bin /app/apps/api/downloads
 
 WORKDIR /app/apps/api
 EXPOSE 3001

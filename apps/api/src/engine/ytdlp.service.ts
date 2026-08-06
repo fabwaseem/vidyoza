@@ -708,7 +708,7 @@ export function friendlyYtdlpError(error: unknown): string {
   if (lower.includes("n challenge") || lower.includes("no supported javascript runtime"))
     return "The download engine is missing a JavaScript runtime, so the platform withheld every playable format. Install deno (or run the API on Node 22+) — see YTDLP_JS_RUNTIME.";
   if (lower.includes("not a bot") || lower.includes("sign in to confirm"))
-    return "The platform is blocking automated access. This is usually a missing JavaScript runtime on the server (check /health → jsRuntime); if one is present, provide logged-in cookies (COOKIES_FILE / COOKIES_B64) or route through a residential proxy (YTDLP_PROXY).";
+    return "YouTube is asking this server to sign in before it will serve this video. It applies that check to some videos only, and server IP ranges fail it where a home connection passes — so it is not something retrying fixes. The server needs logged-in cookies (COOKIES_FILE / COOKIES_B64), a proof-of-origin token provider, or a residential proxy (YTDLP_PROXY).";
   if (lower.includes("unsupported url")) return "This URL is not supported.";
   if (lower.includes("video unavailable")) return "This video is unavailable or has been removed.";
   if (lower.includes("private video") || lower.includes("this video is private"))

@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "pnpm --filter @vidyoza/shared build && pnpm --filter @vidyoza/web build",
+  "framework": "nextjs"
+}

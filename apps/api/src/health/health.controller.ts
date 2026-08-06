@@ -54,6 +54,7 @@ export class HealthController {
         ytdlpVersion: engine.ytdlp,
         ytdlpSource: engine.ytdlpSource,
         ffmpegAvailable: engine.ffmpeg,
+        pluginDir: engine.pluginDir,
         jsRuntime: engine.jsRuntime,
         error: engine.error,
       },

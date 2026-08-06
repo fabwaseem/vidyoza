@@ -95,6 +95,13 @@ export const envSchema = z.object({
    * server IPs; empty disables the integration and those videos stay blocked.
    */
   YTDLP_POT_BASE_URL: z.string().optional().default(""),
+  /**
+   * Runs yt-dlp with -v and logs its full stderr when an extraction fails.
+   * Off by default because it is noisy, but without it the only thing that
+   * reaches the logs is the ERROR line — which says nothing about whether
+   * plugins loaded or a PO token was fetched, exactly when that matters.
+   */
+  YTDLP_VERBOSE: booleanish("false"),
   YTDLP_AUTO_UPDATE: booleanish("true"),
   YTDLP_CONCURRENT_FRAGMENTS: z.coerce.number().int().min(1).max(16).default(4),
   /**

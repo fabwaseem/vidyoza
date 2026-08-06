@@ -218,6 +218,7 @@ export class YtdlpService {
       "--retry-sleep",
       "linear=1::2",
     ];
+    if (this.config.ytdlpVerbose) args.push("-v");
     // Solves YouTube's `n` challenge. Without it YouTube returns storyboards
     // only and reports a bot check — see BinariesService.resolveJsRuntime.
     if (this.binaries.jsRuntime) {
@@ -330,6 +331,10 @@ export class YtdlpService {
         return stdout;
       } catch (error) {
         lastError = rawErrorText(error);
+        if (this.config.ytdlpVerbose) {
+          this.logger.warn(`yt-dlp stderr (attempt ${i + 1}):
+${lastError.slice(-6000)}`);
+        }
         if (i === attempts.length - 1 || !isRetryable(lastError)) break;
         this.logger.warn(
           `Attempt ${i + 1}/${attempts.length} ("${attempt.label}") failed${

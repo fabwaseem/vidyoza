@@ -145,6 +145,7 @@ export class BinariesService implements OnModuleInit {
   async versions(): Promise<{
     ytdlp: string | null;
     ytdlpSource: string | null;
+    pluginDir: string | null;
     ffmpeg: boolean;
     jsRuntime: string | null;
     error: string | null;
@@ -160,6 +161,7 @@ export class BinariesService implements OnModuleInit {
     return {
       ytdlp: version,
       ytdlpSource: this.invocation?.source ?? null,
+      pluginDir: this.pluginDir || null,
       ffmpeg: Boolean(this._ffmpegPath),
       jsRuntime: this._jsRuntime || null,
       error: this.lastError,

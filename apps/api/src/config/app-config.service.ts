@@ -182,6 +182,10 @@ export class AppConfigService {
     return this.config.get("YTDLP_POT_BASE_URL", { infer: true }).trim().replace(/\/+$/, "");
   }
 
+  get ytdlpVerbose(): boolean {
+    return this.config.get("YTDLP_VERBOSE", { infer: true });
+  }
+
   get ytdlpAutoUpdate(): boolean {
     return this.config.get("YTDLP_AUTO_UPDATE", { infer: true });
   }

@@ -1,7 +1,7 @@
 "use client";
 
 import { PLATFORMS, PLATFORM_META } from "@vidyoza/shared";
-import { Downloader } from "@/components/downloader/Downloader";
+import { UrlLauncher } from "@/components/downloader/UrlLauncher";
 import { AnimatedText } from "@/components/motion/AnimatedText";
 import { FadeIn } from "@/components/motion/FadeIn";
 import { ShaderField } from "@/components/motion/ShaderField";
@@ -39,9 +39,9 @@ export function Hero() {
           </FadeIn>
 
           {/* The box is the product. Everything above exists to point at it. */}
-          <FadeIn delay={0.44} y={24} className="mt-9 w-full max-w-5xl sm:mt-11">
+          <FadeIn delay={0.44} y={24} className="mt-9 w-full max-w-3xl sm:mt-11">
             <div id="paste" className="scroll-mt-28 text-left">
-              <Downloader />
+              <UrlLauncher />
             </div>
           </FadeIn>
 

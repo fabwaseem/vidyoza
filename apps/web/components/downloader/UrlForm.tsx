@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 type UrlFormProps = {
   onSubmit: (url: string) => void;
   loading?: boolean;
+  /** Verb shown on the button while `loading` — name the action in progress. */
+  loadingLabel?: string;
   initialUrl?: string;
   /** Externally fill the field (e.g. when resuming a download after sign-in). */
   presetUrl?: string;
@@ -18,6 +20,7 @@ type UrlFormProps = {
 export function UrlForm({
   onSubmit,
   loading,
+  loadingLabel = "Reading media",
   initialUrl = "",
   presetUrl,
   className,
@@ -126,7 +129,7 @@ export function UrlForm({
             ) : undefined
           }
         >
-          {loading ? "Reading media" : "Download"}
+          {loading ? loadingLabel : "Download"}
         </RollButton>
       </div>
 

@@ -118,6 +118,10 @@ export class AppConfigService {
     };
   }
 
+  get storageQuotaBytes(): number {
+    return this.config.get("STORAGE_QUOTA_BYTES", { infer: true });
+  }
+
   get signedUrlTtlSeconds(): number {
     return this.config.get("SIGNED_URL_TTL_SECONDS", { infer: true });
   }

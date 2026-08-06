@@ -17,6 +17,7 @@ import { CreateDownloadDto } from "./dto/create-download.dto";
 import { JobEventsService } from "./job-events.service";
 import { JobQueue } from "./job-queue";
 import { StorageService } from "../storage/storage.service";
+import { QuotaExceededError, StorageQuotaService } from "../storage/storage-quota.service";
 
 const MAX_PENDING_JOBS = 50;
 
@@ -37,6 +38,7 @@ export class DownloadsService {
     private readonly events: JobEventsService,
     private readonly config: AppConfigService,
     private readonly storage: StorageService,
+    private readonly quota: StorageQuotaService,
   ) {}
 
   /** The duration cap for a request: API key > signed-in user > anonymous. */
@@ -343,7 +345,7 @@ export class DownloadsService {
       // Offload before marking COMPLETED: a link is only worth handing out once
       // the bytes are somewhere that outlives this container. An upload that
       // fails leaves the local copy in place, and FilesService still serves it.
-      const storageKey = await this.offload(jobId, localPath, finalFilename);
+      const storageKey = await this.offload(jobId, localPath, finalFilename, stat.size);
 
       const record = await this.update(jobId, {
         status: "COMPLETED",
@@ -385,13 +387,46 @@ export class DownloadsService {
     jobId: string,
     localPath: string,
     filename: string,
+    size: number,
   ): Promise<string | null> {
     if (!this.storage.remote) return null;
+
+    // Claim space first. The reservation is serialised across workers, so two
+    // jobs finishing together cannot both decide there is room for the last
+    // slot — which is the only way the bucket could exceed its free tier.
+    let reservation;
+    try {
+      reservation = await this.quota.reserve(jobId, filename, size);
+    } catch (error) {
+      if (error instanceof QuotaExceededError) {
+        this.logger.warn(`Job ${jobId}: ${error.message} Serving from local disk instead.`);
+        return null;
+      }
+      throw error;
+    }
+
+    // Evicted objects are deleted only now, after the reservation committed —
+    // an object delete cannot be rolled back, so it must never run for a
+    // transaction that might still abort.
+    for (const key of reservation.evicted) {
+      await this.storage.delete(key).catch((err) =>
+        this.logger.warn(`Could not delete evicted object ${key}: ${err.message}`),
+      );
+    }
+    if (reservation.evicted.length) {
+      this.logger.log(
+        `Evicted ${reservation.evicted.length} expired download(s) to stay within the storage quota`,
+      );
+    }
+
     try {
       await this.storage.upload(localPath, filename, contentTypeFor(filename));
       await this.storage.discardLocal(localPath);
       return filename;
     } catch (error) {
+      // Hand the reserved space straight back; the file stays on local disk
+      // and FilesService keeps serving it from there.
+      await this.quota.release(jobId);
       this.logger.warn(
         `Job ${jobId}: upload to storage failed, serving from local disk instead: ${
           error instanceof Error ? error.message : String(error)

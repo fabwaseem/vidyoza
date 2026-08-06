@@ -5,6 +5,7 @@ import { join } from "path";
 import { AppConfigService } from "../config/app-config.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { StorageService } from "../storage/storage.service";
+import { StorageQuotaService } from "../storage/storage-quota.service";
 
 /**
  * Housekeeping: expires finished downloads past their TTL, removes their
@@ -18,11 +19,13 @@ export class CleanupService {
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
     private readonly storage: StorageService,
+    private readonly quota: StorageQuotaService,
   ) {}
 
   @Cron(CronExpression.EVERY_10_MINUTES)
   async run(): Promise<void> {
     await this.expireCompletedDownloads();
+    await this.enforceStorageQuota();
     await this.sweepOrphanFiles();
   }
 
@@ -53,6 +56,30 @@ export class CleanupService {
       });
     }
     this.logger.log(`Expired ${expired.length} download(s)`);
+  }
+
+  /**
+   * Backstop for the ceiling enforced at upload time.
+   *
+   * Uploads cannot cross the quota on their own, but it can be crossed without
+   * one — by lowering the limit, or by accounting drifting after a partial
+   * failure. Catching that here means storage cannot sit over the line for
+   * longer than one sweep.
+   */
+  private async enforceStorageQuota(): Promise<void> {
+    if (!this.storage.remote) return;
+    let evicted: string[] = [];
+    try {
+      evicted = await this.quota.enforce();
+    } catch (error) {
+      this.logger.warn(`Storage quota sweep failed: ${(error as Error).message}`);
+      return;
+    }
+    if (evicted.length === 0) return;
+    for (const key of evicted) {
+      await this.storage.delete(key).catch(() => undefined);
+    }
+    this.logger.log(`Storage quota sweep evicted ${evicted.length} download(s)`);
   }
 
   /** Removes files on disk with no live DB record and stale partials. */

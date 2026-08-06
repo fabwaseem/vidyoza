@@ -61,6 +61,13 @@ export const envSchema = z.object({
    * a resume attempt, short enough that a leaked URL stops working.
    */
   SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(604800).default(21600),
+  /**
+   * Hard ceiling on bytes held in the bucket. Retention bounds how long a file
+   * lives but not how many arrive, so this is what actually keeps storage
+   * inside a free allowance: once it is reached, the oldest finished downloads
+   * are evicted to make room. Default 8 GiB, under R2's 10 GB free tier.
+   */
+  STORAGE_QUOTA_BYTES: z.coerce.number().int().positive().default(8 * 1024 ** 3),
   MEDIA_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).default(300),
   DOWNLOADS_DIR: z.string().optional().default(""),
   BIN_DIR: z.string().optional().default(""),

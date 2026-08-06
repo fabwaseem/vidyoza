@@ -165,11 +165,17 @@ function normalizeEntry(entry: RawEntry, parent: RawCollection): CollectionEntry
 /**
  * YouTube player clients, in the order yt-dlp should try them.
  *
- * `default` first so nothing changes for the videos that already work; the
- * rest are the clients verified to still serve a video that the web clients
- * refuse with "Sign in to confirm you're not a bot".
+ * Two different escapes from the sign-in wall, and the order matters because
+ * they do not overlap. The web clients are the only ones that ask for a proof-
+ * of-origin token, so they must stay in the list for the PO token provider to
+ * be used at all — with a list of purely non-web clients the provider is never
+ * consulted, which is measurably what happened before. The embedded-TV and
+ * Android clients need no token and cover the case where no provider is
+ * configured.
+ *
+ * `default` leads so nothing changes for videos that already work.
  */
-const YOUTUBE_CLIENTS = "default,tv_embedded,android_vr,android";
+const YOUTUBE_CLIENTS = "default,web_safari,mweb,tv_embedded,android_vr,android";
 
 const AUDIO_QUALITY_ARG: Record<AudioQuality, string> = {
   best: "0",

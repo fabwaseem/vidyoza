@@ -10,11 +10,18 @@ import { sanitizeFilename } from "../common/utils/filename";
 import { CancelledError, YtdlpService } from "../engine/ytdlp.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type { ValidatedKey } from "../auth/api-key.service";
+import type { SessionUser } from "../auth/auth-session.service";
 import { CreateDownloadDto } from "./dto/create-download.dto";
 import { JobEventsService } from "./job-events.service";
 import { JobQueue } from "./job-queue";
 
 const MAX_PENDING_JOBS = 50;
+
+/** Who is asking — determines duration limits and attribution. */
+export interface Principal {
+  apiKey?: ValidatedKey;
+  user?: SessionUser | null;
+}
 
 @Injectable()
 export class DownloadsService {
@@ -28,7 +35,33 @@ export class DownloadsService {
     private readonly config: AppConfigService,
   ) {}
 
-  async create(dto: CreateDownloadDto, apiKey?: ValidatedKey): Promise<DownloadJob> {
+  /** The duration cap for a request: API key > signed-in user > anonymous. */
+  private durationLimit(principal: Principal): number {
+    if (principal.apiKey) return principal.apiKey.maxDurationSeconds;
+    if (principal.user) return this.config.authMaxDurationSeconds;
+    return this.config.maxDurationSeconds;
+  }
+
+  private assertDuration(durationSeconds: number | null, principal: Principal): void {
+    const limit = this.durationLimit(principal);
+    if (!durationSeconds || durationSeconds <= limit) return;
+
+    const mins = Math.round(durationSeconds / 60);
+    const limitMins = Math.round(limit / 60);
+    const anonymous = !principal.apiKey && !principal.user;
+    const message = anonymous
+      ? `This media is ${mins} min long — the guest limit is ${limitMins} min. Sign in (free) to download videos up to ${Math.round(this.config.authMaxDurationSeconds / 60)} min.`
+      : `Media duration (${mins} min) exceeds your limit of ${limitMins} min.`;
+
+    throw new ApiException(ErrorCode.DURATION_LIMIT_EXCEEDED, message, HttpStatus.FORBIDDEN, {
+      requiresAuth: anonymous,
+      durationSeconds,
+      limitSeconds: limit,
+      authLimitSeconds: this.config.authMaxDurationSeconds,
+    });
+  }
+
+  async create(dto: CreateDownloadDto, principal: Principal = {}): Promise<DownloadJob> {
     const platform = detectPlatform(dto.url);
     if (!platform) {
       throw new ApiException(
@@ -49,6 +82,19 @@ export class DownloadsService {
       throw new ApiException(ErrorCode.INVALID_URL, "clipEnd must be greater than clipStart.");
     }
 
+    // Duration gate before the job exists — the client gets an immediate,
+    // typed rejection instead of watching a queued job fail. The info call is
+    // effectively free in the normal flow: the frontend fetched (and cached)
+    // it moments earlier.
+    try {
+      const info = await this.ytdlp.getMediaInfo(dto.url);
+      this.assertDuration(info.durationSeconds, principal);
+    } catch (error) {
+      if (error instanceof ApiException) throw error;
+      // Extraction hiccups are not fatal here; the job pipeline retries and
+      // reports them properly.
+    }
+
     const record = await this.prisma.download.create({
       data: {
         url: dto.url,
@@ -57,12 +103,13 @@ export class DownloadsService {
         status: "QUEUED",
         quality: dto.quality ?? (dto.kind === "video" ? "highest" : "best"),
         format: dto.format ?? (dto.kind === "video" ? "mp4" : "mp3"),
-        apiKeyId: apiKey?.id ?? null,
+        apiKeyId: principal.apiKey?.id ?? null,
+        userId: principal.user?.id ?? null,
       },
     });
 
     this.events.emit(record.id, { type: "status", status: "QUEUED" });
-    this.queue.enqueue(record.id, () => this.runJob(record.id, dto, apiKey));
+    this.queue.enqueue(record.id, () => this.runJob(record.id, dto, principal));
 
     return this.toJob(record);
   }
@@ -105,7 +152,7 @@ export class DownloadsService {
   private async runJob(
     jobId: string,
     dto: CreateDownloadDto,
-    apiKey?: ValidatedKey,
+    principal: Principal,
   ): Promise<void> {
     if (this.queue.wasCancelled(jobId)) return;
 
@@ -125,7 +172,8 @@ export class DownloadsService {
         return;
       }
 
-      const maxDuration = apiKey?.maxDurationSeconds ?? this.config.maxDurationSeconds;
+      // Backstop for the create-time gate (e.g. extraction failed there).
+      const maxDuration = this.durationLimit(principal);
       if (info.durationSeconds && info.durationSeconds > maxDuration) {
         await fail(
           `Media duration (${Math.round(info.durationSeconds / 60)} min) exceeds the allowed limit of ${Math.round(maxDuration / 60)} min.`,

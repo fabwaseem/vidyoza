@@ -1,9 +1,10 @@
 import { ArrowUp } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
+import { Logo } from "@/components/ui/Logo";
 
 /* Landing-page bands, in the order they appear above. */
 const SECTIONS = [
-  { href: "/#paste", label: "Downloader" },
+  { href: "/#downloader", label: "Downloader" },
   { href: "/#platforms", label: "Platforms" },
   { href: "/#features", label: "Features" },
   { href: "/#how", label: "How it works" },
@@ -16,10 +17,8 @@ export function Footer() {
     <footer className="bg-ink text-ink-fg">
       <div className="shell flex flex-col gap-12 py-16 md:flex-row md:items-start md:justify-between">
         <div className="max-w-sm">
-          <Link href="/" className="flex items-center gap-2.5">
-            <span className="grid size-9 place-items-center rounded-full bg-ink-fg text-[11px] font-bold tracking-tight text-ink">
-              VZ
-            </span>
+          <Link href="/#downloader" className="flex items-center gap-2.5">
+            <Logo tone="ink" className="size-9" />
             <span className="display-sm text-lg text-ink-fg">Vidyoza</span>
           </Link>
           <p className="mt-5 text-sm leading-relaxed text-ink-fg/55">

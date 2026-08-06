@@ -56,6 +56,44 @@ export class AppConfigService {
     return this.config.get("MAX_DURATION_SECONDS", { infer: true });
   }
 
+  get authMaxDurationSeconds(): number {
+    return this.config.get("AUTH_MAX_DURATION_SECONDS", { infer: true });
+  }
+
+  get betterAuthSecret(): string {
+    return this.config.get("BETTER_AUTH_SECRET", { infer: true });
+  }
+
+  get betterAuthUrl(): string {
+    return this.config.get("BETTER_AUTH_URL", { infer: true });
+  }
+
+  get googleClientId(): string {
+    return this.config.get("GOOGLE_CLIENT_ID", { infer: true });
+  }
+
+  get googleClientSecret(): string {
+    return this.config.get("GOOGLE_CLIENT_SECRET", { infer: true });
+  }
+
+  get githubClientId(): string {
+    return this.config.get("GITHUB_CLIENT_ID", { infer: true });
+  }
+
+  get githubClientSecret(): string {
+    return this.config.get("GITHUB_CLIENT_SECRET", { infer: true });
+  }
+
+  get smtp(): { host: string; port: number; user: string; pass: string; from: string } {
+    return {
+      host: this.config.get("SMTP_HOST", { infer: true }),
+      port: this.config.get("SMTP_PORT", { infer: true }),
+      user: this.config.get("SMTP_USER", { infer: true }),
+      pass: this.config.get("SMTP_PASS", { infer: true }),
+      from: this.config.get("SMTP_FROM", { infer: true }),
+    };
+  }
+
   get fileTtlMinutes(): number {
     return this.config.get("FILE_TTL_MINUTES", { infer: true });
   }
@@ -101,6 +139,10 @@ export class AppConfigService {
 
   get ytdlpForceIpv4(): boolean {
     return this.config.get("YTDLP_FORCE_IPV4", { infer: true });
+  }
+
+  get ytdlpJsRuntime(): string {
+    return this.config.get("YTDLP_JS_RUNTIME", { infer: true }).trim();
   }
 
   get ytdlpAutoUpdate(): boolean {

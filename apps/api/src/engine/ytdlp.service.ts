@@ -21,7 +21,12 @@ import * as fsSync from "fs";
 import { promisify } from "util";
 import { AppConfigService } from "../config/app-config.service";
 import { BinariesService } from "./binaries.service";
-import { EngineProgress, PROGRESS_TEMPLATE, parseProgressLine } from "./progress";
+import {
+  EngineProgress,
+  PROGRESS_TEMPLATE,
+  ProgressAggregator,
+  parseProgressLine,
+} from "./progress";
 
 const execFileAsync = promisify(execFile);
 
@@ -77,9 +82,9 @@ export class YtdlpService {
     private readonly config: AppConfigService,
   ) {}
 
-  private baseArgs(): string[] {
+  private baseArgs({ playlist = false }: { playlist?: boolean } = {}): string[] {
     const args = [
-      "--no-playlist",
+      playlist ? "--yes-playlist" : "--no-playlist",
       "--no-warnings",
       "--restrict-filenames",
       // Fail fast on dead sockets and retry transient network errors instead
@@ -91,6 +96,11 @@ export class YtdlpService {
       "--fragment-retries",
       "5",
     ];
+    // Solves YouTube's `n` challenge. Without it YouTube returns storyboards
+    // only and reports a bot check — see BinariesService.resolveJsRuntime.
+    if (this.binaries.jsRuntime) {
+      args.push("--js-runtimes", this.binaries.jsRuntime);
+    }
     const cookies = this.binaries.cookiesPath;
     if (cookies && fsSync.existsSync(cookies)) {
       args.push("--cookies", cookies);
@@ -155,6 +165,9 @@ export class YtdlpService {
   async getPlaylistInfo(url: string, limit = 100): Promise<PlaylistInfo> {
     const stdout = await this.run(
       [
+        // Playlists need the same cookies/proxy/JS-runtime hardening as single
+        // videos — the bot check applies to playlist pages too.
+        ...this.baseArgs({ playlist: true }),
         "--dump-single-json",
         "--flat-playlist",
         "--no-download",
@@ -212,11 +225,13 @@ export class YtdlpService {
 
     const done = new Promise<void>((resolve, reject) => {
       let stderrTail = "";
+      // Video and audio arrive as separate passes; present them as one bar.
+      const aggregate = new ProgressAggregator();
 
       child.stdout?.on("data", (data: Buffer) => {
         for (const line of data.toString().split(/\r?\n/)) {
           const progress = parseProgressLine(line);
-          if (progress) input.onProgress(progress);
+          if (progress) input.onProgress(aggregate.push(progress));
         }
       });
 
@@ -372,8 +387,13 @@ export function friendlyYtdlpError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   const lower = raw.toLowerCase();
 
+  // A missing JS runtime produces both of these, and it is by far the more
+  // common cause — check it before blaming the IP, so operators are not sent
+  // hunting for cookies and proxies over a missing dependency.
+  if (lower.includes("n challenge") || lower.includes("no supported javascript runtime"))
+    return "The download engine is missing a JavaScript runtime, so the platform withheld every playable format. Install deno (or run the API on Node 22+) — see YTDLP_JS_RUNTIME.";
   if (lower.includes("not a bot") || lower.includes("sign in to confirm"))
-    return "The platform is blocking automated access from this server. Provide logged-in cookies (COOKIES_FILE / COOKIES_B64) or route through a residential proxy (YTDLP_PROXY).";
+    return "The platform is blocking automated access. This is usually a missing JavaScript runtime on the server (check /health → jsRuntime); if one is present, provide logged-in cookies (COOKIES_FILE / COOKIES_B64) or route through a residential proxy (YTDLP_PROXY).";
   if (lower.includes("unsupported url")) return "This URL is not supported.";
   if (lower.includes("video unavailable")) return "This video is unavailable or has been removed.";
   if (lower.includes("private video") || lower.includes("this video is private"))

@@ -13,9 +13,20 @@ export class ApiRequestError extends Error {
     message: string,
     public readonly status: number,
     public readonly code?: string,
+    public readonly details?: unknown,
   ) {
     super(message);
     this.name = "ApiRequestError";
+  }
+
+  /** True when the error is the guest duration cap that signing in lifts. */
+  get requiresAuth(): boolean {
+    return (
+      this.code === "DURATION_LIMIT_EXCEEDED" &&
+      typeof this.details === "object" &&
+      this.details !== null &&
+      (this.details as { requiresAuth?: boolean }).requiresAuth === true
+    );
   }
 }
 
@@ -41,6 +52,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       payload.message ?? `Request failed with status ${response.status}`,
       response.status,
       payload.code,
+      payload.details,
     );
   }
 

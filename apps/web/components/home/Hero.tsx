@@ -15,37 +15,37 @@ export function Hero() {
     >
       <ShaderField />
 
-      <div className="relative z-10 w-full pt-32 pb-20 sm:pt-36 sm:pb-24">
+      <div className="relative z-10 w-full pt-28 pb-16 sm:pt-32 sm:pb-20">
         <div className="shell flex flex-col items-center text-center">
           <FadeIn y={12} duration={0.6}>
             <p className="inline-flex items-center gap-2.5 rounded-full bg-surface px-4 py-2 text-[13px] font-medium text-fg shadow-[var(--shadow-sm)]">
               <span className="size-1.5 animate-[pulse-dot_2.4s_ease-in-out_infinite] rounded-full bg-accent" />
-              Free forever · No account · No watermark
+              Free forever · No watermark · Nothing to install
             </p>
           </FadeIn>
 
-          {/* 17ch lands the headline on exactly three lines; ch scales with the
-              font, so the break holds as the clamp resizes. */}
-          <h1 className="display mt-7 max-w-[17ch] text-[clamp(2.25rem,8.5vw,5rem)] text-fg sm:mt-9 sm:text-[clamp(3rem,6vw,5rem)]">
-            <AnimatedText text="Any video, saved in the" />{" "}
+          {/* 19ch holds the break at two lines; ch scales with the font, so it
+              survives the clamp resizing. */}
+          <h1 className="display mt-7 max-w-[19ch] text-[clamp(2.25rem,7.5vw,4.25rem)] text-fg sm:mt-8 sm:text-[clamp(2.75rem,5.5vw,4.25rem)]">
+            <AnimatedText text="Save any video in the" />{" "}
             <AnimatedText text="quality you actually want." delay={0.1} />
           </h1>
 
           <FadeIn delay={0.3} y={16}>
-            <p className="mt-6 max-w-xl text-[15px] leading-relaxed text-muted sm:text-[17px]">
-              Paste a link from YouTube, TikTok, Instagram, X or Facebook. Pick a quality.
-              Keep the file — the whole thing takes about ten seconds.
+            <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-muted sm:text-[17px]">
+              YouTube, TikTok, Instagram, X and Facebook. Pick a resolution or pull the
+              audio out on its own. Ten seconds, start to finish.
             </p>
           </FadeIn>
 
           {/* The box is the product. Everything above exists to point at it. */}
-          <FadeIn delay={0.42} y={22} className="mt-10 w-full max-w-3xl sm:mt-12">
+          <FadeIn delay={0.44} y={24} className="mt-9 w-full max-w-5xl sm:mt-11">
             <div id="paste" className="scroll-mt-28 text-left">
               <Downloader />
             </div>
           </FadeIn>
 
-          <FadeIn delay={0.56} y={14} className="mt-8 sm:mt-10">
+          <FadeIn delay={0.58} y={14} className="mt-8 sm:mt-9">
             <ul className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
               {PLATFORMS.map((platform) => {
                 const meta = PLATFORM_META[platform];

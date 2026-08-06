@@ -96,17 +96,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </main>
           <Footer />
         </SmoothScroll>
+        {/* Styling lives in globals.css (.vz-toast) so the toast can use the
+            same glass, accent and easing tokens as the rest of the surface. */}
         <Toaster
           position="bottom-center"
-          toastOptions={{
-            style: {
-              background: "var(--surface)",
-              border: "1px solid var(--line-strong)",
-              color: "var(--fg)",
-              borderRadius: "16px",
-              boxShadow: "var(--shadow-md)",
-            },
-          }}
+          offset={28}
+          gap={10}
+          duration={4500}
+          visibleToasts={3}
+          toastOptions={{ unstyled: true, className: "vz-toast" }}
         />
       </body>
     </html>

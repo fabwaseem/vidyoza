@@ -16,6 +16,7 @@ import { Throttle } from "@nestjs/throttler";
 import type { JobEvent } from "@vidyoza/shared";
 import { Observable, endWith, ignoreElements, interval, map, merge, takeUntil } from "rxjs";
 import type { AuthedRequest } from "../auth/api-key.guard";
+import { AuthSessionService } from "../auth/auth-session.service";
 import { DownloadsService } from "./downloads.service";
 import { CreateDownloadDto } from "./dto/create-download.dto";
 
@@ -26,7 +27,10 @@ interface SseMessage {
 @ApiTags("Downloads")
 @Controller({ path: "downloads", version: "2" })
 export class DownloadsController {
-  constructor(private readonly downloads: DownloadsService) {}
+  constructor(
+    private readonly downloads: DownloadsService,
+    private readonly sessions: AuthSessionService,
+  ) {}
 
   @Post()
   @ApiSecurity("api-key")
@@ -36,8 +40,9 @@ export class DownloadsController {
   @ApiResponse({ status: 202, description: "Job accepted and queued" })
   @ApiResponse({ status: 400, description: "Invalid URL or options" })
   @ApiResponse({ status: 429, description: "Rate limit exceeded" })
-  create(@Body() dto: CreateDownloadDto, @Req() req: AuthedRequest) {
-    return this.downloads.create(dto, req.apiKey);
+  async create(@Body() dto: CreateDownloadDto, @Req() req: AuthedRequest) {
+    const user = await this.sessions.getUser(req);
+    return this.downloads.create(dto, { apiKey: req.apiKey, user });
   }
 
   @Get(":id")

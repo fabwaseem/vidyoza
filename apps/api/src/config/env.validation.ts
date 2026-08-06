@@ -20,12 +20,29 @@ export const envSchema = z.object({
    */
   FRONTEND_SECRET: z.string().optional().default(""),
   ADMIN_TOKEN: z.string().optional().default(""),
+  /** Signing secret for Better Auth sessions/tokens. Required in production. */
+  BETTER_AUTH_SECRET: z.string().optional().default(""),
+  /** Public origin of the frontend, e.g. https://vidyoza.com (OAuth callbacks build on it). */
+  BETTER_AUTH_URL: z.string().optional().default("http://localhost:3000"),
+  GOOGLE_CLIENT_ID: z.string().optional().default(""),
+  GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
+  GITHUB_CLIENT_ID: z.string().optional().default(""),
+  GITHUB_CLIENT_SECRET: z.string().optional().default(""),
+  /** SMTP for OTP / verification mail. Unset in dev = OTP is logged to console. */
+  SMTP_HOST: z.string().optional().default(""),
+  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_USER: z.string().optional().default(""),
+  SMTP_PASS: z.string().optional().default(""),
+  SMTP_FROM: z.string().optional().default("Vidyoza <no-reply@vidyoza.local>"),
   /** Expose /docs (Swagger). Always on outside production. */
   SWAGGER_ENABLED: booleanish("false"),
   THROTTLE_TTL_SECONDS: z.coerce.number().int().positive().default(60),
   THROTTLE_LIMIT: z.coerce.number().int().positive().default(60),
   MAX_CONCURRENT_JOBS: z.coerce.number().int().min(1).max(10).default(3),
+  /** Duration cap for anonymous visitors. */
   MAX_DURATION_SECONDS: z.coerce.number().int().positive().default(3600),
+  /** Duration cap for signed-in users — higher, but still bounded. */
+  AUTH_MAX_DURATION_SECONDS: z.coerce.number().int().positive().default(14400),
   FILE_TTL_MINUTES: z.coerce.number().int().positive().default(120),
   MEDIA_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).default(300),
   DOWNLOADS_DIR: z.string().optional().default(""),
@@ -41,6 +58,12 @@ export const envSchema = z.object({
   /** Extra yt-dlp args, whitespace-separated (e.g. extractor tuning). */
   YTDLP_EXTRA_ARGS: z.string().optional().default(""),
   YTDLP_FORCE_IPV4: booleanish("false"),
+  /**
+   * JS runtime yt-dlp uses to solve YouTube's `n` challenge (see --js-runtimes).
+   * Empty = auto: prefer `deno` on PATH, else the Node running this API.
+   * "none" disables the flag entirely and leaves yt-dlp on its own defaults.
+   */
+  YTDLP_JS_RUNTIME: z.string().optional().default(""),
   YTDLP_AUTO_UPDATE: booleanish("true"),
   YTDLP_CONCURRENT_FRAGMENTS: z.coerce.number().int().min(1).max(16).default(4),
 });

@@ -83,8 +83,14 @@ function RollInner({
   );
 }
 
-const shellBase =
-  "group inline-flex items-center gap-3 whitespace-nowrap rounded-full font-medium transition-[background-color,border-color,box-shadow,transform] duration-300 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60";
+const shellBase = [
+  "group inline-flex items-center gap-3 whitespace-nowrap rounded-full font-medium",
+  "transition-[background-color,border-color,box-shadow,transform]",
+  "duration-300 ease-[var(--ease-out-quint)]",
+  "hover:-translate-y-0.5 hover:shadow-[var(--shadow-md)]",
+  "active:translate-y-0 active:scale-[0.98]",
+  "disabled:pointer-events-none disabled:opacity-60",
+].join(" ");
 
 export function RollButton({
   children,

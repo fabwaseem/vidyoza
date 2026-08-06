@@ -38,6 +38,7 @@ export class HealthController {
         ytdlpVersion: engine.ytdlp,
         ytdlpSource: engine.ytdlpSource,
         ffmpegAvailable: engine.ffmpeg,
+        jsRuntime: engine.jsRuntime,
         error: engine.error,
       },
       timestamp: new Date().toISOString(),

@@ -5,7 +5,9 @@ import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { RollAnchor, RollLink } from "@/components/ui/RollButton";
+import { Logo } from "@/components/ui/Logo";
+import { RollLink } from "@/components/ui/RollButton";
+import { signOut, useSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
 /*
@@ -14,7 +16,6 @@ import { cn } from "@/lib/utils";
   the link itself aims at the paste box sitting inside it.
 */
 const SECTIONS = [
-  { id: "paste", watch: "downloader", label: "Downloader" },
   { id: "platforms", watch: "platforms", label: "Platforms" },
   { id: "features", watch: "features", label: "Features" },
   { id: "how", watch: "how", label: "How it works" },
@@ -28,6 +29,7 @@ export function Navbar() {
   const [lifted, setLifted] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const { scrollY } = useScroll();
+  const { data: session } = useSession();
 
   useMotionValueEvent(scrollY, "change", (y) => setLifted(y > 16));
 
@@ -79,20 +81,19 @@ export function Navbar() {
             lifted ? "shadow-[var(--shadow-md)]" : "shadow-[var(--shadow-sm)]",
           )}
         >
-          {/* Mark + section links */}
+          {/* Mark + section links. The mark is the way back to the box. */}
           <div className="flex items-center gap-2 lg:gap-5">
-            <Link
-              href="/"
-              aria-label="Vidyoza home"
-              className="flex items-center gap-2.5 rounded-full"
+            <SectionLink
+              id="downloader"
+              home={home}
+              aria-label="Vidyoza downloader"
+              className="group/mark flex items-center gap-2.5 rounded-full"
             >
-              <span className="grid size-9 place-items-center rounded-full bg-fg text-[11px] font-bold tracking-tight text-bg sm:size-10">
-                VZ
-              </span>
+              <Logo className="size-9 transition-transform duration-500 ease-[var(--ease-out-quint)] group-hover/mark:-rotate-6 sm:size-10" />
               <span className="display-sm hidden pr-1 text-[15px] text-fg sm:block lg:hidden xl:block">
                 Vidyoza
               </span>
-            </Link>
+            </SectionLink>
 
             <ul className="hidden items-center gap-1 lg:flex">
               {SECTIONS.map((section) => {
@@ -118,15 +119,26 @@ export function Navbar() {
             </ul>
           </div>
 
-          {/* Primary action only — History lives in the mobile sheet and footer. */}
+          {/* One action. Signed in, it becomes the account control. */}
           <div className="hidden items-center md:flex">
-            {home ? (
-              <RollAnchor href="#paste" variant="ink" size="sm">
-                Paste a link
-              </RollAnchor>
+            {session ? (
+              <button
+                onClick={() => void signOut()}
+                title={`Signed in as ${session.user.email}. Sign out.`}
+                className={cn(
+                  "group/acct flex items-center gap-2.5 rounded-full bg-fg py-1.5 pl-4 pr-1.5 text-[13px] font-medium text-bg",
+                  "transition-[transform,box-shadow] duration-300 ease-[var(--ease-out-quint)]",
+                  "hover:-translate-y-0.5 hover:shadow-[var(--shadow-md)] active:translate-y-0 active:scale-[0.98]",
+                )}
+              >
+                Sign out
+                <span className="grid size-7 place-items-center rounded-full bg-bg text-[11px] font-semibold text-fg transition-transform duration-500 ease-[var(--ease-out-quint)] group-hover/acct:rotate-12">
+                  {(session.user.name || session.user.email).slice(0, 1).toUpperCase()}
+                </span>
+              </button>
             ) : (
-              <RollLink href="/#paste" variant="ink" size="sm">
-                Paste a link
+              <RollLink href="/login" variant="ink" size="sm">
+                Sign in
               </RollLink>
             )}
           </div>
@@ -166,10 +178,16 @@ export function Navbar() {
               className="relative mx-3 mb-3 rounded-3xl bg-surface p-5 shadow-[var(--shadow-lg)]"
             >
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-[13px] text-muted">
-                  <span className="size-1.5 animate-[pulse-dot_2.4s_ease-in-out_infinite] rounded-full bg-success" />
-                  4K down to 144p
-                </span>
+                <SectionLink
+                  id="downloader"
+                  home={home}
+                  onClick={() => setOpen(false)}
+                  aria-label="Vidyoza downloader"
+                  className="flex items-center gap-2.5"
+                >
+                  <Logo className="size-9" />
+                  <span className="display-sm text-[15px] text-fg">Vidyoza</span>
+                </SectionLink>
                 <button
                   onClick={() => setOpen(false)}
                   aria-label="Close menu"
@@ -208,18 +226,29 @@ export function Navbar() {
                 </li>
               </ul>
 
-              {home ? (
-                <RollAnchor
-                  href="#paste"
+              {session ? (
+                <button
+                  onClick={() => {
+                    setOpen(false);
+                    void signOut();
+                  }}
+                  className={cn(
+                    "mt-7 flex h-14 w-full items-center justify-between rounded-full bg-fg pl-7 pr-2 text-[15px] font-medium text-bg",
+                    "transition-transform duration-300 ease-[var(--ease-out-quint)] active:scale-[0.99]",
+                  )}
+                >
+                  Sign out
+                  <span className="grid size-10 place-items-center rounded-full bg-bg text-sm font-semibold text-fg">
+                    {(session.user.name || session.user.email).slice(0, 1).toUpperCase()}
+                  </span>
+                </button>
+              ) : (
+                <RollLink
+                  href="/login"
                   variant="ember"
                   className="mt-7 w-full justify-between"
-                  onClick={() => setOpen(false)}
                 >
-                  Paste a link
-                </RollAnchor>
-              ) : (
-                <RollLink href="/#paste" variant="ember" className="mt-7 w-full justify-between">
-                  Paste a link
+                  Sign in
                 </RollLink>
               )}
             </motion.div>

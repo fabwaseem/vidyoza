@@ -1,10 +1,15 @@
 "use client";
 
-import { cancelFrame, frame } from "motion/react";
+import { cancelFrame, frame, MotionConfig } from "motion/react";
 import { ReactLenis, type LenisRef } from "lenis/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import "lenis/dist/lenis.css";
 
+/*
+  MotionConfig reducedMotion="user" makes every motion component in the tree
+  honour prefers-reduced-motion without each one reaching for the hook:
+  transforms are dropped, opacity fades are kept.
+*/
 export function SmoothScroll({ children }: { children: ReactNode }) {
   const lenisRef = useRef<LenisRef>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -26,15 +31,19 @@ export function SmoothScroll({ children }: { children: ReactNode }) {
     return () => cancelFrame(update);
   }, [reducedMotion]);
 
-  if (reducedMotion) return <>{children}</>;
+  if (reducedMotion) {
+    return <MotionConfig reducedMotion="user">{children}</MotionConfig>;
+  }
 
   return (
-    <ReactLenis
-      root
-      ref={lenisRef}
-      options={{ autoRaf: false, lerp: 0.11, duration: 1.1, smoothWheel: true, anchors: true }}
-    >
-      {children}
-    </ReactLenis>
+    <MotionConfig reducedMotion="user">
+      <ReactLenis
+        root
+        ref={lenisRef}
+        options={{ autoRaf: false, lerp: 0.11, duration: 1.1, smoothWheel: true, anchors: true }}
+      >
+        {children}
+      </ReactLenis>
+    </MotionConfig>
   );
 }

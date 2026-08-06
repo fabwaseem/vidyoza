@@ -2,13 +2,18 @@ import { ValidationPipe, VersioningType } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import { json, type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
+import { AUTH, type Auth } from "./auth/auth.instance";
 import { AppConfigService } from "./config/app-config.service";
 
 async function bootstrap(): Promise<void> {
+  // Nest's own body parser is disabled: Better Auth must read the raw request
+  // body itself, and a pre-consumed stream would break every auth endpoint.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: false,
+    bodyParser: false,
   });
   const config = app.get(AppConfigService);
 
@@ -16,6 +21,16 @@ async function bootstrap(): Promise<void> {
   // front of that). Without trust proxy, req.ip is the proxy's address and
   // per-IP rate limiting would throttle every visitor as one client.
   app.set("trust proxy", true);
+
+  // Better Auth owns /api/auth/*; everything else gets JSON parsing as before.
+  const { toNodeHandler } = await import("better-auth/node");
+  const auth = app.get<Auth>(AUTH);
+  const authHandler = toNodeHandler(auth);
+  const jsonParser = json({ limit: "1mb" });
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.url.startsWith("/api/auth")) return void authHandler(req, res);
+    return jsonParser(req, res, next);
+  });
 
   app.enableShutdownHooks();
   app.use(

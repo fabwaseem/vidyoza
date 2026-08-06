@@ -61,6 +61,7 @@ export class BinariesService implements OnModuleInit {
   private invocation: YtdlpInvocation | null = null;
   private _ffmpegPath = "";
   private _cookiesPath = "";
+  private _jsRuntime = "";
   private pythonCmd: string | null = null;
 
   private setupPromise: Promise<void> | null = null;
@@ -86,6 +87,14 @@ export class BinariesService implements OnModuleInit {
   /** Resolved cookies file (COOKIES_FILE, or COOKIES_B64 written to disk). */
   get cookiesPath(): string {
     return this._cookiesPath;
+  }
+
+  /**
+   * Value for yt-dlp's `--js-runtimes`, e.g. `deno` or `node:/usr/bin/node`.
+   * Empty when disabled or when no runtime could be found.
+   */
+  get jsRuntime(): string {
+    return this._jsRuntime;
   }
 
   async onModuleInit(): Promise<void> {
@@ -124,6 +133,7 @@ export class BinariesService implements OnModuleInit {
     ytdlp: string | null;
     ytdlpSource: string | null;
     ffmpeg: boolean;
+    jsRuntime: string | null;
     error: string | null;
   }> {
     let version: string | null = null;
@@ -138,6 +148,7 @@ export class BinariesService implements OnModuleInit {
       ytdlp: version,
       ytdlpSource: this.invocation?.source ?? null,
       ffmpeg: Boolean(this._ffmpegPath),
+      jsRuntime: this._jsRuntime || null,
       error: this.lastError,
     };
   }
@@ -194,6 +205,7 @@ export class BinariesService implements OnModuleInit {
 
     this.pythonCmd = await this.detectPython();
     await this.resolveCookies(binDir);
+    await this.resolveJsRuntime();
     await this.resolveFfmpeg(binDir);
     this.invocation = await this.resolveYtdlp(binDir);
     this.logger.log(
@@ -211,6 +223,56 @@ export class BinariesService implements OnModuleInit {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Picks the JS runtime yt-dlp uses to solve YouTube's `n` challenge.
+   *
+   * Without one, YouTube strips every real format and the extractor reports
+   * "Sign in to confirm you're not a bot" — a misleading message that sends
+   * operators chasing cookies and proxies for what is actually a missing
+   * dependency. yt-dlp only enables `deno` by default, so Node (which we always
+   * have — it is running this process) must be opted in explicitly.
+   *
+   * We pass the absolute path of our own interpreter rather than the bare name
+   * so this keeps working in containers and under process managers that strip
+   * PATH. Node must be >= 22 per yt-dlp's EJS requirements.
+   */
+  private async resolveJsRuntime(): Promise<void> {
+    const configured = this.config.ytdlpJsRuntime;
+    if (configured.toLowerCase() === "none") {
+      this._jsRuntime = "";
+      this.logger.warn("JS runtime disabled (YTDLP_JS_RUNTIME=none) — YouTube formats may be missing");
+      return;
+    }
+    if (configured) {
+      this._jsRuntime = configured;
+      this.logger.log(`JS runtime pinned to ${configured}`);
+      return;
+    }
+
+    // Deno first — it is yt-dlp's own default and best-tested target.
+    try {
+      await execFileAsync("deno", ["--version"], { timeout: 10_000, windowsHide: true });
+      this._jsRuntime = "deno";
+      this.logger.log("JS runtime: deno (PATH)");
+      return;
+    } catch {
+      // fall through to Node
+    }
+
+    const major = Number(process.versions.node.split(".")[0]);
+    if (major >= 22) {
+      this._jsRuntime = `node:${process.execPath}`;
+      this.logger.log(`JS runtime: node ${process.versions.node} (${process.execPath})`);
+      return;
+    }
+
+    this._jsRuntime = "";
+    this.logger.warn(
+      `No usable JS runtime: Node ${process.versions.node} is below the required 22 and deno is not on PATH. ` +
+        "YouTube will return no downloadable formats — install deno, or upgrade Node.",
+    );
   }
 
   private async detectPython(): Promise<string | null> {

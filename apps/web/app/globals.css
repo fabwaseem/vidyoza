@@ -24,10 +24,17 @@
   --muted: oklch(0.505 0.01 60);
   --line: oklch(0.215 0.008 60 / 11%);
   --line-strong: oklch(0.215 0.008 60 / 22%);
-  --accent: oklch(0.645 0.188 42);
-  --accent-hover: oklch(0.585 0.185 42);
+  /*
+    Ember, one step deeper than it looks like it wants to be. At L 0.645 white
+    label text on a filled accent button lands at 3.56:1 and accent-on-paper
+    text at the same, both under WCAG AA. L 0.575 keeps the identical hue and
+    chroma and clears AA at 4.72:1. Dark mode does not need this: it flips
+    accent-fg to ink instead.
+  */
+  --accent: oklch(0.575 0.19 42);
+  --accent-hover: oklch(0.52 0.185 42);
   --accent-fg: oklch(0.995 0 0);
-  --accent-soft: oklch(0.645 0.188 42 / 10%);
+  --accent-soft: oklch(0.575 0.19 42 / 10%);
   --ink: oklch(0.19 0.008 60);
   --ink-fg: oklch(0.96 0.003 85);
   --danger: oklch(0.55 0.19 24);
@@ -323,6 +330,109 @@
 @layer utilities {
   .tabular {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ---------------------------------------------------------------- toasts --
+   Sonner ships unstyled (see layout.tsx) so notices are built from the same
+   glass, accent and easing tokens as the cards they appear over, instead of
+   the library's own light-mode palette. */
+.vz-toast {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.875rem 1.125rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: color-mix(in oklab, var(--surface) 82%, transparent);
+  backdrop-filter: blur(20px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge),
+    var(--shadow-lg);
+  color: var(--fg);
+  font-family: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: -0.005em;
+}
+
+/* A hairline of state colour, rather than tinting the whole surface. */
+.vz-toast::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid transparent;
+  pointer-events: none;
+}
+.vz-toast[data-type="success"]::before {
+  border-color: color-mix(in oklab, var(--success) 40%, transparent);
+}
+.vz-toast[data-type="error"]::before {
+  border-color: color-mix(in oklab, var(--danger) 42%, transparent);
+}
+
+.vz-toast [data-icon] {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 1.375rem;
+  height: 1.375rem;
+}
+.vz-toast[data-type="success"] [data-icon] {
+  color: var(--success);
+}
+.vz-toast[data-type="error"] [data-icon] {
+  color: var(--danger);
+}
+.vz-toast[data-type="info"] [data-icon],
+.vz-toast[data-type="loading"] [data-icon] {
+  color: var(--accent);
+}
+
+.vz-toast [data-content] {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.vz-toast [data-description] {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* Actions echo the pill buttons used everywhere else. */
+.vz-toast [data-button] {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 0.4rem 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.25s var(--ease-out-quint);
+}
+.vz-toast [data-button]:hover {
+  background: var(--accent-hover);
+}
+.vz-toast [data-cancel] {
+  background: transparent;
+  color: var(--muted);
+}
+.vz-toast [data-cancel]:hover {
+  background: color-mix(in oklab, var(--fg) 8%, transparent);
+  color: var(--fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vz-toast {
+    transition: none !important;
   }
 }
 

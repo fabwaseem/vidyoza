@@ -500,7 +500,9 @@ export class BinariesService implements OnModuleInit {
     const file = this.config.cookiesFile;
     if (file && fsSync.existsSync(file)) {
       this._cookiesPath = file;
-      this.cookieDigest = digest(await fs.readFile(file, "utf8").catch(() => ""));
+      // Same reason as the seed below: leave the digest empty so this jar is
+      // actually uploaded the first time rather than assumed to be stored.
+      this.cookieDigest = "";
       await this.persistCookies();
       return;
     }
@@ -515,7 +517,11 @@ export class BinariesService implements OnModuleInit {
         }
         await fs.writeFile(target, text, { mode: 0o600 });
         this._cookiesPath = target;
-        this.cookieDigest = digest(text);
+        // Digest deliberately left unset: persistCookies() skips uploads whose
+        // digest already matches, so recording it here would mark the seed as
+        // "already stored" and the first upload would never happen — leaving
+        // every restart to fall back to this same ageing snapshot.
+        this.cookieDigest = "";
         this.logger.log("Cookies seeded from COOKIES_B64");
         await this.persistCookies();
       } catch (err) {

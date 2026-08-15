@@ -1,0 +1,141 @@
+@import "tailwindcss";
+
+/*
+  Vidyoza Studio — Clean Modern Desktop App Design System
+  Light Mode + Dark Mode, Tubemate Desktop Aesthetic with Sidebar
+*/
+
+:root {
+  --font-display: "Outfit", "Plus Jakarta Sans", -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+
+  /* Theme: Dark (Default) */
+  --bg: #0f1117;
+  --bg-sidebar: #131620;
+  --surface: #181c28;
+  --surface-solid: #1c2130;
+  --surface-sunk: #12151f;
+  --surface-raised: #222838;
+  --surface-hover: #262d3f;
+
+  --fg: #f3f5fa;
+  --fg-secondary: #9aa5be;
+  --muted: #65718a;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --line-subtle: rgba(255, 255, 255, 0.04);
+
+  /* Primary Accent: Crisp Emerald Green (as in reference image) */
+  --accent: #2fb351;
+  --accent-secondary: #22c55e;
+  --accent-hover: #269944;
+  --accent-glow: rgba(47, 179, 81, 0.28);
+  --accent-soft: rgba(47, 179, 81, 0.12);
+  --accent-fg: #ffffff;
+
+  --success: #22c55e;
+  --danger: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.12);
+  --warning: #f59e0b;
+}
+
+/* Light Mode Overrides */
+.light, [data-theme="light"] {
+  --bg: #f5f7fb;
+  --bg-sidebar: #ffffff;
+  --surface: #ffffff;
+  --surface-solid: #ffffff;
+  --surface-sunk: #eef2f8;
+  --surface-raised: #ffffff;
+  --surface-hover: #f1f4f9;
+
+  --fg: #0f172a;
+  --fg-secondary: #475569;
+  --muted: #8492a6;
+  --line: #e5e9f2;
+  --line-strong: #cbd5e1;
+  --line-subtle: #f1f5f9;
+
+  --accent: #2fb351;
+  --accent-secondary: #22c55e;
+  --accent-hover: #269944;
+  --accent-glow: rgba(47, 179, 81, 0.18);
+  --accent-soft: rgba(47, 179, 81, 0.1);
+  --accent-fg: #ffffff;
+
+  --danger: #ef4444;
+  --danger-soft: #fee2e2;
+}
+
+/* Base Utility Classes */
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-sans {
+  font-family: var(--font-sans);
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Window Drag Regions */
+.drag-region {
+  -webkit-app-region: drag;
+}
+
+.no-drag-region {
+  -webkit-app-region: no-drag;
+}
+
+/* Desktop App Surface Cards */
+.app-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 10px 0 rgba(0, 0, 0, 0.04);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.app-card-interactive:hover {
+  border-color: var(--line-strong);
+  box-shadow: 0 6px 20px -4px rgba(0, 0, 0, 0.08);
+}
+
+/* Primary Green Accent Button */
+.btn-primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+  transition: all 0.2s ease;
+}
+
+.btn-primary:hover {
+  background: var(--accent-hover);
+  box-shadow: 0 4px 14px -2px var(--accent-glow);
+  transform: translateY(-0.5px);
+}
+
+.btn-primary:active {
+  transform: translateY(0.5px);
+}
+
+/* Smooth Desktop Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}

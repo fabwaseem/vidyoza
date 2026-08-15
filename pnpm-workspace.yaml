@@ -7,6 +7,8 @@ packages:
 allowBuilds:
   '@prisma/engines': true
   '@scarf/scarf': false
+  electron: true
+  esbuild: true
   prisma: true
 
 # Held one patch back purely to clear pnpm's minimumReleaseAge supply-chain

@@ -33,8 +33,12 @@ export interface CreateDownloadRequest {
   quality?: VideoQuality | AudioQuality;
   /** Output container/codec. */
   format?: VideoFormat | AudioFormat;
-  /** Embed thumbnail into audio files (kind=audio). */
+  /** Embed thumbnail into audio/video files. */
   embedThumbnail?: boolean;
+  /** Embed rich metadata and tags (ID3/MP4). */
+  embedMetadata?: boolean;
+  /** Embed chapter markers. */
+  embedChapters?: boolean;
   /** Embed subtitles when available (kind=video). */
   embedSubtitles?: boolean;
   /** Subtitle language code to embed, e.g. "en". */

@@ -12,9 +12,13 @@
     "build:shared": "pnpm --filter @vidyoza/shared build",
     "build:api": "pnpm --filter @vidyoza/api build",
     "build:web": "pnpm --filter @vidyoza/web build",
+    "build:desktop": "pnpm build:shared && pnpm --filter @vidyoza/desktop build",
+    "icons:desktop": "node apps/desktop/scripts/generate-icons.mjs",
+    "start:desktop": "pnpm --filter @vidyoza/desktop start",
     "dev": "pnpm build:shared && concurrently --kill-others --names api,web --prefix-colors blue,magenta \"pnpm:dev:api\" \"pnpm:dev:web\"",
     "dev:api": "pnpm --filter @vidyoza/api dev",
     "dev:web": "pnpm --filter @vidyoza/web dev",
+    "dev:desktop": "pnpm build:shared && pnpm --filter @vidyoza/desktop dev",
     "lint": "pnpm -r --if-present lint",
     "typecheck": "pnpm -r --if-present typecheck",
     "format": "prettier --write \"apps/**/*.{ts,tsx}\" \"packages/**/*.ts\"",
@@ -26,6 +30,8 @@
     "@types/node": "^26.1.2",
     "api": "^7.0.0",
     "concurrently": "^10.0.4",
-    "prettier": "^3.9.6"
+    "png-to-ico": "^3.0.2",
+    "prettier": "^3.9.6",
+    "sharp": "^0.35.3"
   }
 }
